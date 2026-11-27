@@ -18,16 +18,23 @@ UniLife OS — 豆包视觉客户端（R7-T2 新增）
 from __future__ import annotations
 
 import base64
+from io import BytesIO
 import json
 import re
-from typing import Optional
+from contextlib import contextmanager
+from contextvars import ContextVar
+from typing import Optional, TYPE_CHECKING
 
 from openai import OpenAI
 
 from config import DOUBAO_API_KEY, DOUBAO_BASE_URL, DOUBAO_VISION_MODEL
 
+if TYPE_CHECKING:
+    from agent.provider import ModelSettings
+
 
 _client: Optional[OpenAI] = None
+_active_settings: ContextVar[Optional[ModelSettings]] = ContextVar("vision_settings", default=None)
 
 _VALID_EXPENSE_CATEGORIES = {"餐饮", "交通", "购物", "学习用品", "娱乐", "其他"}
 
@@ -44,6 +51,15 @@ def _get_client() -> Optional[OpenAI]:
     if _client is None:
         _client = OpenAI(api_key=DOUBAO_API_KEY, base_url=DOUBAO_BASE_URL)
     return _client
+
+
+@contextmanager
+def using_vision_settings(settings: ModelSettings):
+    token = _active_settings.set(settings)
+    try:
+        yield
+    finally:
+        _active_settings.reset(token)
 
 
 # ---------------------------------------------------------------------------
@@ -71,26 +87,41 @@ def _vision_call(image_bytes: bytes, prompt: str) -> str:
     抛 RuntimeError 表示配置缺失；其它异常由调用方兜底。
     本函数只做 IO + base64，不做 JSON 解析。
     """
-    client = _get_client()
-    if client is None:
-        raise RuntimeError("未配置 DOUBAO_API_KEY，请在 .env 中设置后重启应用")
-
-    data_url = _bytes_to_data_url(image_bytes)
-    response = client.chat.completions.create(
-        model=DOUBAO_VISION_MODEL,
-        messages=[
-            {
-                "role": "user",
-                "content": [
-                    {"type": "image_url", "image_url": {"url": data_url}},
-                    {"type": "text", "text": prompt},
-                ],
-            }
+    messages = [{
+        "role": "user",
+        "content": [
+            {"type": "image_url", "image_url": {"url": _bytes_to_data_url(image_bytes)}},
+            {"type": "text", "text": prompt},
         ],
-        temperature=0.1,
-        max_tokens=1024,
-    )
+    }]
+    settings = _active_settings.get()
+    if settings is not None and settings.api_key:
+        with settings.connect() as client:
+            response = client.chat.completions.create(model=settings.model, messages=messages,
+                                                      **settings.completion_limit(1024))
+    else:
+        client = _get_client() if settings is None else None
+        if client is None:
+            raise RuntimeError("请在模型 API 设置中配置图片识别模型，或设置 DOUBAO_API_KEY。")
+        response = client.chat.completions.create(model=DOUBAO_VISION_MODEL, messages=messages, max_tokens=1024)
     return response.choices[0].message.content or ""
+
+
+def test_vision_connection(settings: ModelSettings) -> bool:
+    """Use a generated sample so connectivity checks send no user image."""
+    from PIL import Image
+
+    image = BytesIO()
+    Image.new("RGB", (64, 64), (0, 190, 0)).save(image, format="JPEG")
+    with using_vision_settings(settings):
+        answer = _vision_call(image.getvalue(), "What color is this image? Answer with one English word.")
+    return bool(re.search(r"\bgreen\b|绿", answer, re.IGNORECASE))
+
+
+def transcribe_requirement_image(image_bytes: bytes, settings: ModelSettings) -> str:
+    """Transcribe the source image selected by the user for a rule draft."""
+    with using_vision_settings(settings):
+        return _vision_call(image_bytes, "逐行转写图片中的文字，保留文件格式、数量、页数和标点。直接输出转写文字。")
 
 
 def _safe_json_call(image_bytes: bytes, prompt: str, fallback: dict) -> dict:
@@ -107,7 +138,9 @@ def _safe_json_call(image_bytes: bytes, prompt: str, fallback: dict) -> dict:
     except RuntimeError as e:
         return {**fallback, "error": str(e)}
     except Exception as e:
-        return {**fallback, "error": f"豆包 API 调用失败：{type(e).__name__}: {e}"}
+        from agent.provider import provider_error
+
+        return {**fallback, "error": f"图片识别失败（{type(e).__name__}）：{provider_error(e)}"}
 
     cleaned = _strip_markdown_codeblock(raw)
     try:

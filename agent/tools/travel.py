@@ -12,10 +12,9 @@ from modules.persistence import (
     delete_itinerary_item as persist_delete_itinerary,
     update_itinerary_item as persist_update_itinerary,
     delete_travel_plan as persist_delete_travel,
-    reset_travel_itinerary as persist_reset_itinerary,
     update_packing as persist_update_packing,
     get_deleted_itinerary_idxs, get_extra_itinerary,
-    load_user_data, save_user_data,
+    edit_user_data,
 )
 
 from agent.tools._validators import validate_cost_non_negative
@@ -34,7 +33,7 @@ SCHEMAS: list[dict] = [
         "type": "function",
         "function": {
             "name": "update_travel",
-            "description": "修改或创建旅行计划。修改时用于更新名称、日期、预算等；创建时设 create=true 会清空旧行程，之后用 add_itinerary_stop 添加新行程。用户说'改旅行日期'、'创建一个旅行计划'、'删除旅行计划'时调用。",
+            "description": "修改或创建旅行计划。修改时可更新名称、日期、预算等。创建时设 create=true 会清空旧行程与必带清单的勾选状态，之后用 add_itinerary_stop 添加新行程。",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -58,7 +57,7 @@ SCHEMAS: list[dict] = [
                     },
                     "create": {
                         "type": "boolean",
-                        "description": "设为 true 表示创建全新旅行计划（会清空旧行程），之后用 add_itinerary_stop 添加新行程站点",
+                        "description": "设为 true 创建新计划，清空旧行程及清单勾选。",
                     },
                     "delete": {"type": "boolean", "description": "设为 true 删除整个旅行计划"},
                 },
@@ -156,7 +155,7 @@ DISPLAY_NAMES: dict[str, str] = {
 # Helpers: itinerary 索引映射
 # ---------------------------------------------------------------------------
 
-_MOCK_ITINERARY_COUNT = 8  # 与 persistence.reset_travel_itinerary() 严格一致
+_MOCK_ITINERARY_COUNT = 8  # 与种子行程长度一致
 
 
 def _find_itinerary_stop(travel: dict | None, index: int | None, activity_name: str | None):
@@ -199,21 +198,15 @@ def _resolve_real_index(display_idx: int) -> tuple[int, bool]:
     return display_idx - len(surviving_mock), True
 
 
-def _delete_extra_itinerary(real_idx: int) -> None:
-    data = load_user_data()
-    extra = data.get("extra_itinerary", [])
-    if 0 <= real_idx < len(extra):
-        extra.pop(real_idx)
-        save_user_data(data)
-
-
-def _update_extra_itinerary(real_idx: int, fields: dict) -> None:
-    data = load_user_data()
-    extra = data.get("extra_itinerary", [])
-    if 0 <= real_idx < len(extra):
-        for k, v in fields.items():
-            extra[real_idx][k] = v
-        save_user_data(data)
+def _change_extra_itinerary(real_idx: int, expected: dict, fields: dict | None = None) -> None:
+    with edit_user_data() as data:
+        extra = data["extra_itinerary"]
+        if not 0 <= real_idx < len(extra) or extra[real_idx] != expected:
+            raise ValueError("行程已变化，请查询最新行程后再操作。")
+        if fields is None:
+            extra.pop(real_idx)
+        else:
+            extra[real_idx].update(fields)
 
 
 # ---------------------------------------------------------------------------
@@ -260,10 +253,7 @@ def _exec_update_travel(args: dict) -> str:
         if not isinstance(b, (int, float)) or b <= 0:
             return "旅行预算须大于 0。"
 
-    persist_update_travel(deleted=False, **fields)
-
-    if is_create:
-        persist_reset_itinerary()
+    persist_update_travel(create=is_create, deleted=False, **fields)
 
     field_names = {"trip_name": "名称", "date": "日期", "budget": "预算",
                    "status": "状态", "companions": "同行人", "packing_list": "必带清单"}
@@ -311,7 +301,10 @@ def _exec_delete_itinerary_stop(args: dict) -> str:
     activity = stop["activity"]
 
     if is_extra:
-        _delete_extra_itinerary(real_idx)
+        try:
+            _change_extra_itinerary(real_idx, stop)
+        except ValueError as exc:
+            return str(exc)
     else:
         persist_delete_itinerary(real_idx)
     return f"已删除行程站点「{activity}」。"
@@ -342,7 +335,10 @@ def _exec_update_itinerary_stop(args: dict) -> str:
     original_activity = stop["activity"]
 
     if is_extra:
-        _update_extra_itinerary(real_idx, fields)
+        try:
+            _change_extra_itinerary(real_idx, stop, fields)
+        except ValueError as exc:
+            return str(exc)
     else:
         persist_update_itinerary(real_idx, **fields)
 

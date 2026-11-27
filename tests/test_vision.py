@@ -207,6 +207,28 @@ def test_chained_import_courses_writes_extra_courses(mock_vision, tmp_data_file)
     assert "另一门虚构课" in names
 
 
+def test_chained_import_courses_reports_bad_rows_and_can_be_retried(mock_vision, tmp_data_file):
+    from agent.executor import execute_tool
+    from modules.persistence import get_extra_courses
+
+    mock_vision(
+        '{"courses": ['
+        '{"name": "照片课程一", "day": "周一", "time": "08:00-09:00"},'
+        '"无法识别的行",'
+        '{"name": "损坏的时间", "day": "周二", "time": 4},'
+        '{"name": "照片课程二", "day": "周六", "time": "14:00-15:00"}'
+        ']}'
+    )
+
+    image_b64 = base64.b64encode(b"\xff").decode()
+    result = execute_tool("import_courses_from_image", {"image_b64": image_b64})
+    assert "已导入 2 门课程" in result
+    assert "2 门信息不完整" in result
+    assert {course["course"] for course in get_extra_courses()} == {"照片课程一", "照片课程二"}
+    assert "跳过 2 门已存在的课程" in execute_tool("import_courses_from_image", {"image_b64": image_b64})
+    assert len(get_extra_courses()) == 2
+
+
 def test_chained_invalid_b64_friendly_error(tmp_data_file):
     """非法 base64 字符串返回友好错误，不抛 traceback。"""
     from agent.executor import execute_tool

@@ -6,10 +6,11 @@ from __future__ import annotations
 from modules.tools import TOOL_SCHEMAS, TOOL_DISPLAY_NAMES, execute_tool
 
 
-def test_tool_count_is_28(tmp_data_file):
-    """工具总数 = 24 文本工具 + 4 视觉工具（R7-T3 新增）。"""
-    assert len(TOOL_SCHEMAS) == 28
-    assert len(TOOL_DISPLAY_NAMES) == 28
+def test_tool_registry_matches_display_names(tmp_data_file):
+    names = [schema["function"]["name"] for schema in TOOL_SCHEMAS]
+    assert len(names) == len(set(names))
+    assert set(names) == set(TOOL_DISPLAY_NAMES)
+    assert {"record_income", "record_expense", "record_exercise"} <= set(names)
 
 
 def test_unknown_tool_graceful(tmp_data_file):
@@ -52,9 +53,9 @@ def test_record_sleep_boundary(tmp_data_file):
 
 
 def test_set_exercise_goal_boundary(tmp_data_file):
-    assert "运动目标" in execute_tool("set_exercise_goal", {"goal": 2})
-    assert "运动目标" in execute_tool("set_exercise_goal", {"goal": 10})
-    assert "每周" in execute_tool("set_exercise_goal", {"goal": 5})
+    assert "须" in execute_tool("set_exercise_goal", {"goal": 0})
+    assert "须" in execute_tool("set_exercise_goal", {"goal": 8})
+    assert "2 天" in execute_tool("set_exercise_goal", {"goal": 2})
 
 
 def test_toggle_todo_unknown(tmp_data_file):
@@ -97,6 +98,12 @@ def test_update_travel_create_then_add_stop(tmp_data_file):
         "time": "09:00", "activity": "测试活动", "location": "测试地点",
     })
     assert "测试活动" in add_r
+    changed = execute_tool("update_itinerary_stop", {"activity_name": "测试活动", "time": "10:30"})
+    assert "已修改" in changed
+    assert "10:30" in execute_tool("query_travel", {})
+    deleted = execute_tool("delete_itinerary_stop", {"activity_name": "测试活动"})
+    assert "已删除" in deleted
+    assert "测试活动" not in execute_tool("query_travel", {})
 
 
 def test_add_todo_normalizes_relative_deadline(tmp_data_file):

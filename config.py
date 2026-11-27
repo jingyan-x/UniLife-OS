@@ -11,8 +11,8 @@ load_dotenv(BASE_DIR / ".env")
 
 # DeepSeek API 配置（国内直连，无需代理）
 DEEPSEEK_API_KEY = os.getenv("DEEPSEEK_API_KEY", "")
-DEEPSEEK_BASE_URL = "https://api.deepseek.com"
-DEEPSEEK_MODEL = "deepseek-v4-flash"  # DeepSeek-V4-Flash（function calling 优化）
+DEEPSEEK_BASE_URL = os.getenv("DEEPSEEK_BASE_URL", "https://api.deepseek.com")
+DEEPSEEK_MODEL = os.getenv("DEEPSEEK_MODEL", "deepseek-v4-flash")
 
 # 豆包（Volces Ark）视觉 API 配置
 # 用途：vision 类工具（拍小票/拍课表/拍食物/拍行李）

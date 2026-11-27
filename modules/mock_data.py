@@ -13,181 +13,22 @@ UniLife OS — Mock 数据聚合层
 from __future__ import annotations
 
 from datetime import datetime, timedelta
-from calendar import monthrange
 
 from modules.persistence import (
-    get_todo_overrides, get_extra_transactions, get_health_overrides, get_extra_todos,
-    get_extra_courses, get_deleted_course_ids, get_course_updates,
-    get_budget, get_travel_overrides, get_extra_itinerary,
+    get_todo_overrides, get_extra_todos,
+    get_travel_overrides, get_extra_itinerary,
     get_deleted_itinerary_idxs, get_itinerary_updates,
-    get_exercise_weekly, get_exercise_goal, set_exercise_goal,  # noqa: F401 (set_exercise_goal 供 tools 使用)
 )
 from modules.seed_data import (
-    build_schedule_seed,
-    build_finance_seed,
     build_todos_seed,
     build_exams_seed,
     build_travel_seed,
     build_travel_itinerary_seed,
-    build_health_today_base,
-    build_health_history_seed,
 )
 from modules.context_builder import build_context_summary  # re-export
-
-
-def get_schedule() -> list[dict]:
-    """本周课表 = seed 模板 - 已删除 mock 课程 + 覆盖字段 + 用户新增课程。"""
-    base = build_schedule_seed()
-
-    deleted_ids = get_deleted_course_ids()
-    schedule = [c for c in base if c["id"] not in deleted_ids]
-
-    updates = get_course_updates()
-    for c in schedule:
-        cid_str = str(c["id"])
-        if cid_str in updates:
-            for k, v in updates[cid_str].items():
-                c[k] = v
-
-    schedule.extend(get_extra_courses())
-    return schedule
-
-
-def get_today_schedule() -> list[dict]:
-    """今日课程。按当前星期几从整周课表里筛选。"""
-    weekday_map = {0: "周一", 1: "周二", 2: "周三",
-                   3: "周四", 4: "周五", 5: "周六", 6: "周日"}
-    today_weekday = weekday_map[datetime.now().weekday()]
-    return [s for s in get_schedule() if s["weekday"] == today_weekday]
-
-
-def get_finance() -> dict:
-    """本月财务概览 = seed 模板 + 用户新增消费。"""
-    today = datetime.now()
-    base_spent, base_categories, base_transactions = build_finance_seed(today.date())
-    budget = get_budget() or 2000.00
-
-    extra = get_extra_transactions()
-    extra_total = sum(t["amount"] for t in extra)
-    all_transactions = extra + base_transactions  # 新消费排在前面
-
-    categories = dict(base_categories)
-    for t in extra:
-        cat = t.get("category", "其他")
-        categories[cat] = categories.get(cat, 0) + t["amount"]
-
-    spent = base_spent + extra_total
-    remaining = max(budget - spent, 0)
-    _, days_in_month = monthrange(today.year, today.month)
-    days_passed = max(today.day, 1)
-    days_left = max(days_in_month - today.day, 1)
-    usage_pct = round(spent / budget * 100, 1)
-    daily_avg = round(spent / days_passed, 1)
-    suggested = round(remaining / days_left, 2) if remaining > 0 else 0
-
-    return {
-        "monthly_budget": budget,
-        "spent": spent,
-        "remaining": remaining,
-        "budget_usage_pct": usage_pct,
-        "daily_avg_spent": daily_avg,
-        "days_left_in_month": days_left,
-        "suggested_daily": suggested,
-        "categories": categories,
-        "recent_transactions": all_transactions,
-    }
-
-
-def get_health() -> dict:
-    """今日健康状态 = seed base + persistence overrides。"""
-    overrides = get_health_overrides()
-    today = datetime.now()
-
-    base = build_health_today_base()
-    base_water = base["water_cups"]
-    base_steps = base["steps"]
-    base_sleep = base["sleep_hours"]
-    base_sleep_quality = base["sleep_quality"]
-    base_mood = base["mood"]
-    base_last_exercise = (
-        today - timedelta(days=base["last_exercise_days_ago"])
-    ).strftime("%Y-%m-%d")
-
-    is_today = overrides.get("override_date") == today.strftime("%Y-%m-%d")
-    if is_today:
-        steps = overrides.get("steps", base_steps)
-        sleep_hours = overrides.get("sleep_hours", base_sleep)
-        sleep_quality = overrides.get("sleep_quality", base_sleep_quality)
-        water = base_water + overrides.get("water_cups", 0)
-        exercise_today = overrides.get("exercise_today", False)
-        mood = overrides.get("mood", base_mood)
-    else:
-        steps = base_steps
-        sleep_hours = base_sleep
-        sleep_quality = base_sleep_quality
-        water = base_water
-        exercise_today = False
-        mood = base_mood
-    last_exercise = today.strftime("%Y-%m-%d") if exercise_today else base_last_exercise
-
-    # 过去 6 天历史（从最近到最远）
-    past_base = build_health_history_seed()
-
-    # 本周运动次数 = 过去 6 天中本周内的运动天数 + 持久化计数
-    week_start_date = (today - timedelta(days=today.weekday())).date()
-    base_exercise_week = 0
-    for i, past in enumerate(past_base):
-        day = (today - timedelta(days=i + 1)).date()
-        if day >= week_start_date and past.get("exercise"):
-            base_exercise_week += 1
-    weekly_data = get_exercise_weekly()
-    week_start_str = week_start_date.strftime("%Y-%m-%d")
-    persisted_count = weekly_data.get("count", 0) if weekly_data.get("week_start") == week_start_str else 0
-    exercise_week = base_exercise_week + persisted_count
-
-    exercise_goal = get_exercise_goal() or 3
-
-    # 生成最近 7 天历史：今天 + 过去 6 天
-    mood_short = mood.split(" ")[0] if " " in mood else mood
-    today_entry = {
-        "date": today.strftime("%Y-%m-%d"),
-        "steps": steps,
-        "sleep": sleep_hours,
-        "water": water,
-        "exercise": exercise_today,
-        "mood": mood_short,
-    }
-    history = [today_entry]
-    for i, past in enumerate(past_base):
-        day = today - timedelta(days=i + 1)
-        entry = dict(past)
-        entry["date"] = day.strftime("%Y-%m-%d")
-        history.append(entry)
-
-    step_goal = 8000
-    exercise_target_miss_streak = 0
-    for entry in history:
-        if entry.get("steps", 0) >= step_goal:
-            break
-        exercise_target_miss_streak += 1
-
-    return {
-        "today_steps": steps,
-        "step_goal": step_goal,
-        "sleep_hours": sleep_hours,
-        "sleep_quality": sleep_quality,
-        "water_cups": water,
-        "water_goal": 8,
-        "exercise_this_week": exercise_week,
-        "exercise_goal": exercise_goal,
-        "last_exercise": last_exercise,
-        "mood": mood,
-        "checkin_streak": 6 if exercise_today else 5,
-        "exercise_target_miss_streak": exercise_target_miss_streak,
-        "bmi": 21.3,
-        "weight": 65.0,
-        "history": history,
-    }
+from modules.finance import get_finance  # re-export
+from modules.fitness import get_health  # re-export
+from modules.schedule import get_schedule, get_today_schedule  # re-export
 
 
 def get_todos() -> list[dict]:

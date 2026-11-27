@@ -6,25 +6,49 @@ UniLife OS — JSON 数据持久化层
 from __future__ import annotations
 
 import json
+from copy import deepcopy
 import tempfile
 import os
+from contextlib import contextmanager
+from functools import wraps
 from pathlib import Path
 from datetime import datetime, timedelta
+from threading import RLock
+from uuid import uuid4
 
-DATA_DIR = Path(__file__).resolve().parent.parent / "data"
-DATA_FILE = DATA_DIR / "user_data.json"
+from config import BASE_DIR
+from modules.schedule_import import CAMPUS_TZ
+
+DEMO_DATA_FILENAME = "demo_user_data.json"
+DATA_DIR = BASE_DIR / "data"
+DATA_FILE = DATA_DIR / (DEMO_DATA_FILENAME if os.getenv("APP_MODE", "").lower() == "demo" else "user_data.json")
+_DATA_LOCK = RLock()
 
 _DEFAULT_DATA = {
     "todos": {},            # {todo_id: bool} — 完成状态覆盖
     "extra_transactions": [],  # 用户新增的消费记录
     "health_overrides": {},    # {"water_cups": n, "exercise_today": bool, "mood": "..."}
+    "health_days": {},
+    "workouts": [],
+    "fitness_plan": {},
+    "exercise_minutes_goal": None,
+    "step_goal": None,
     "chat_messages": [],       # 对话历史
+    "chat_revision": "",
+    "submission_task": {},
+    "planning_tasks": {},
+    "course_skips": {},
     "packing_checked": [],     # 旅行必带清单已勾选项
     "extra_todos": [],         # 用户通过 Agent 新增的待办事项
     "extra_courses": [],       # 用户新增的课程
+    "imported_courses": [],    # 文件导入的课表基线
+    "schedule_source": None,   # 最近使用的个人导入来源
+    "next_course_id": 101,
     "deleted_course_ids": [],  # 被删除的 mock 课程 ID
     "course_updates": {},      # {course_id: {field: new_value}} 课程修改记录
     "monthly_budget": None,    # 月预算（None 表示未设置，用 mock 默认值 2000）
+    "monthly_budgets": {},
+    "category_budgets": {},
     "exercise_weekly": {"week_start": None, "count": 0},  # 本周运动计数（跨天累计、跨周重置）
     "exercise_goal": None,        # 每周运动目标次数（None 表示未设置，默认 3）
     "travel_overrides": {},       # {field: new_value} 旅行计划顶层字段覆盖
@@ -37,48 +61,83 @@ _DEFAULT_DATA = {
 }
 
 
+class DataFileError(ValueError):
+    """The existing data file could not be loaded safely."""
+
+
+def _serialized(fn):
+    @wraps(fn)
+    def locked(*args, **kwargs):
+        with _DATA_LOCK:
+            return fn(*args, **kwargs)
+    return locked
+
+
+@_serialized
 def load_user_data() -> dict:
     """从 JSON 加载用户数据，不存在则用默认结构初始化。"""
-    if DATA_FILE.exists():
-        try:
-            with open(DATA_FILE, "r", encoding="utf-8") as f:
-                data = json.load(f)
-            # 确保所有 key 都存在（兼容旧版本文件）
-            for key, default in _DEFAULT_DATA.items():
-                data.setdefault(key, default if not isinstance(default, (list, dict)) else type(default)(default))
-            return data
-        except (json.JSONDecodeError, IOError):
-            return _init_default_data()
-    return _init_default_data()
+    try:
+        with open(DATA_FILE, "r", encoding="utf-8") as f:
+            data = json.load(f)
+    except FileNotFoundError:
+        return _init_default_data()
+    except (json.JSONDecodeError, UnicodeError, OSError) as exc:
+        raise DataFileError(f"无法读取 {DATA_FILE.name}。原文件已保留。") from exc
+    if not isinstance(data, dict):
+        raise DataFileError(f"{DATA_FILE.name} 的根数据须为 JSON 对象。原文件已保留。")
+    for key, default in _DEFAULT_DATA.items():
+        if key in data and isinstance(default, (list, dict)) and not isinstance(data[key], type(default)):
+            raise DataFileError(f"{DATA_FILE.name} 的 {key} 数据格式无效。原文件已保留。")
+        if key not in data:
+            data[key] = deepcopy(default)
+    legacy = [record for record in data["extra_transactions"] if isinstance(record, dict) and not record.get("id")]
+    if legacy:
+        for record in legacy:
+            record["id"] = uuid4().hex
+        save_user_data(data)
+    return data
 
 
+@_serialized
 def save_user_data(data: dict):
     """保存用户数据到 JSON 文件（原子写入：先写临时文件再重命名，防止写入中断导致数据损坏）。"""
-    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    _write_user_data(DATA_FILE, data)
+
+
+def _write_user_data(path: Path, data: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_path = tempfile.mkstemp(dir=path.parent, suffix=".tmp")
     try:
-        fd, tmp_path = tempfile.mkstemp(dir=DATA_DIR, suffix=".tmp")
-        try:
-            with os.fdopen(fd, "w", encoding="utf-8") as f:
-                json.dump(data, f, ensure_ascii=False, indent=2)
-            os.replace(tmp_path, DATA_FILE)
-        except BaseException:
-            # 写入失败时清理临时文件
-            try:
-                os.unlink(tmp_path)
-            except OSError:
-                pass
-            raise
-    except OSError as e:
-        # 写入权限或磁盘空间不足时，打印警告但不崩溃
-        import sys
-        print(f"[persistence] 写入失败: {e}", file=sys.stderr)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False, indent=2)
+        os.replace(tmp_path, path)
+    finally:
+        Path(tmp_path).unlink(missing_ok=True)
 
 
 def _init_default_data() -> dict:
     """用默认结构初始化并保存。"""
-    data = {k: (type(v)(v) if isinstance(v, (list, dict)) else v) for k, v in _DEFAULT_DATA.items()}
+    data = deepcopy(_DEFAULT_DATA)
     save_user_data(data)
     return data
+
+
+@_serialized
+def reset_demo_data() -> Path:
+    path = DATA_DIR / DEMO_DATA_FILENAME
+    data = deepcopy(_DEFAULT_DATA)
+    data["chat_revision"] = uuid4().hex
+    _write_user_data(path, data)
+    return path
+
+
+@contextmanager
+def edit_user_data():
+    """Commit a complete update under the same lock as the JSON store."""
+    with _DATA_LOCK:
+        data = load_user_data()
+        yield data
+        save_user_data(data)
 
 
 # ========== 便捷操作函数 ==========
@@ -86,12 +145,15 @@ def _init_default_data() -> dict:
 def _ensure_today_overrides(data: dict) -> dict:
     """确保 health_overrides 是当天的数据，跨天自动重置所有健康打卡。"""
     overrides = data.setdefault("health_overrides", {})
-    today = datetime.now().strftime("%Y-%m-%d")
+    today = datetime.now(CAMPUS_TZ).date().isoformat()
     if overrides.get("override_date") != today:
+        if previous := overrides.get("override_date"):
+            data["health_days"][previous] = {key: value for key, value in overrides.items() if key != "override_date"}
         data["health_overrides"] = {"override_date": today}
     return data["health_overrides"]
 
 
+@_serialized
 def update_todo_status(todo_id: int, done: bool):
     """更新待办完成状态。"""
     data = load_user_data()
@@ -100,29 +162,26 @@ def update_todo_status(todo_id: int, done: bool):
 
 
 def add_expense(item: str, amount: float, category: str):
-    """新增一笔消费记录。"""
-    data = load_user_data()
-    record = {
-        "date": datetime.now().strftime("%Y-%m-%d"),
-        "item": item,
-        "amount": amount,
-        "category": category,
-        "icon": _category_icon(category),
-    }
-    data["extra_transactions"].insert(0, record)
-    save_user_data(data)
-    return record
+    from modules.finance import save_transaction
+
+    return save_transaction(item, amount, category)
 
 
+@_serialized
 def increment_water():
-    """喝水 +1（跨天自动归零）。"""
+    """Add to the current day's recorded or demo water count."""
     data = load_user_data()
     overrides = _ensure_today_overrides(data)
+    if "water_cups" not in overrides and os.getenv("APP_MODE", "").lower() == "demo":
+        from modules.seed_data import build_health_today_base
+
+        overrides["water_cups"] = build_health_today_base()["water_cups"]
     overrides["water_cups"] = overrides.get("water_cups", 0) + 1
     save_user_data(data)
     return overrides["water_cups"]
 
 
+@_serialized
 def log_steps(steps: int):
     """记录今日步数（跨天自动归零）。"""
     data = load_user_data()
@@ -132,6 +191,7 @@ def log_steps(steps: int):
     return steps
 
 
+@_serialized
 def log_sleep(hours: float, quality: str = "一般"):
     """记录昨晚睡眠（跨天自动归零）。"""
     data = load_user_data()
@@ -141,16 +201,18 @@ def log_sleep(hours: float, quality: str = "一般"):
     save_user_data(data)
 
 
+@_serialized
 def log_exercise() -> bool:
-    """运动打卡（当天只能打卡一次，周运动次数跨天累计、跨周自动重置）。返回是否为新打卡。"""
+    """Add a quick activity check-in when today's training is not already recorded."""
     data = load_user_data()
     overrides = _ensure_today_overrides(data)
-    if overrides.get("exercise_today"):
-        return False  # 今天已打卡，不重复计数
+    today_key = overrides["override_date"]
+    if overrides.get("exercise_today") or any(row["date"] == today_key for row in data["workouts"]):
+        return False
     overrides["exercise_today"] = True
 
     # 累计本周运动次数（跨周自动重置）
-    today = datetime.now()
+    today = datetime.now(CAMPUS_TZ)
     week_start = (today - timedelta(days=today.weekday())).strftime("%Y-%m-%d")
     weekly = data.setdefault("exercise_weekly", {"week_start": None, "count": 0})
     if weekly.get("week_start") != week_start:
@@ -163,6 +225,7 @@ def log_exercise() -> bool:
     return True
 
 
+@_serialized
 def log_mood(mood: str):
     """心情记录（跨天自动归零）。"""
     data = load_user_data()
@@ -171,12 +234,25 @@ def log_mood(mood: str):
     save_user_data(data)
 
 
+def save_health_day(day: str, fields: dict) -> None:
+    with edit_user_data() as data:
+        active = data["health_overrides"]
+        if day == datetime.now(CAMPUS_TZ).date().isoformat():
+            target = _ensure_today_overrides(data)
+        elif active.get("override_date") == day:
+            target = active
+        else:
+            target = data["health_days"].setdefault(day, {})
+        target.update(fields)
+
+
 def get_exercise_weekly() -> dict:
     """获取本周运动计数数据。"""
     data = load_user_data()
     return data.get("exercise_weekly", {"week_start": None, "count": 0})
 
 
+@_serialized
 def set_exercise_goal(goal: int):
     """设置每周运动目标次数。"""
     data = load_user_data()
@@ -190,6 +266,7 @@ def get_exercise_goal():
     return data.get("exercise_goal")
 
 
+@_serialized
 def update_packing(item: str, checked: bool):
     """更新旅行必带清单勾选状态。"""
     data = load_user_data()
@@ -204,20 +281,30 @@ def update_packing(item: str, checked: bool):
 MAX_PERSISTED_MESSAGES = 50  # 持久化对话历史上限
 
 
-def save_chat_history(messages: list[dict]):
-    """保存对话历史（限制最大条数，防止 JSON 文件膨胀）。"""
+@_serialized
+def save_chat_history(messages: list[dict], *, expected_revision: str | None = None) -> bool:
+    """Save a bounded history if it still matches the turn's starting revision."""
     data = load_user_data()
+    if expected_revision is not None and data["chat_revision"] != expected_revision:
+        return False
     data["chat_messages"] = [
         _json_safe_message(m)
         for m in messages[-MAX_PERSISTED_MESSAGES:]
     ]
+    data["chat_revision"] = uuid4().hex
     save_user_data(data)
+    return True
 
 
 def load_chat_history() -> list[dict]:
     """加载对话历史。"""
+    return load_chat_snapshot()[0]
+
+
+def load_chat_snapshot() -> tuple[list[dict], str]:
+    """Read the messages and their revision from the same durable snapshot."""
     data = load_user_data()
-    return data.get("chat_messages", [])
+    return data["chat_messages"], data["chat_revision"]
 
 
 def _json_safe_message(message: dict) -> dict:
@@ -242,9 +329,7 @@ def _json_safe_value(value):
 
 def clear_chat_history():
     """清空对话历史。"""
-    data = load_user_data()
-    data["chat_messages"] = []
-    save_user_data(data)
+    save_chat_history([])
 
 
 def get_todo_overrides() -> dict:
@@ -271,9 +356,15 @@ def get_packing_checked() -> list[str]:
     return data.get("packing_checked", [])
 
 
+@_serialized
 def add_todo(task: str, deadline: str, priority: str = "🟢 普通", category: str = "生活") -> dict:
     """新增一个待办事项，自动分配递增 ID。"""
-    data = load_user_data()
+    with edit_user_data() as data:
+        return append_todo(data, task, deadline, priority, category)
+
+
+def append_todo(data: dict, task: str, deadline: str, priority: str, category: str) -> dict:
+    """Append a to-do inside a caller's data transaction."""
     extra = data.setdefault("extra_todos", [])
     # ID 从 max(7, 已有 extra ID) + 1 开始，避免与 mock 数据冲突
     existing_ids = [t["id"] for t in extra] if extra else [7]
@@ -287,48 +378,33 @@ def add_todo(task: str, deadline: str, priority: str = "🟢 普通", category: 
         "category": category,
     }
     extra.append(todo)
-    save_user_data(data)
     return todo
 
 
 def get_extra_todos() -> list[dict]:
-    """获取用户通过 Agent 新增的待办事项（自动清理截止日期超过 7 天的过期项）。"""
-    data = load_user_data()
-    extra = data.get("extra_todos", [])
-    if not extra:
-        return extra
-    from datetime import timedelta
-    today = datetime.now().date()
-    cutoff = today - timedelta(days=7)
+    """List recent to-dos while retaining the stored history."""
+    cutoff = datetime.now(CAMPUS_TZ).date() - timedelta(days=7)
     filtered = []
-    changed = False
-    for t in extra:
+    for t in load_user_data()["extra_todos"]:
         try:
             deadline = datetime.strptime(t["deadline"], "%Y-%m-%d").date()
         except (KeyError, TypeError, ValueError):
-            changed = True
             continue
         if deadline >= cutoff:
             filtered.append(t)
-        else:
-            changed = True
-    if changed:
-        data["extra_todos"] = filtered
-        save_user_data(data)
     return filtered
 
 
 # ========== 课表相关操作 ==========
 
+@_serialized
 def add_course(weekday: str, time: str, course: str, location: str,
                teacher: str = "", course_type: str = "选修") -> dict:
     """新增一门课程，自动分配递增 ID（从 101 开始，避免与 mock 1~10 冲突）。"""
     data = load_user_data()
     extra = data.setdefault("extra_courses", [])
-    existing_ids = [c["id"] for c in extra] if extra else [100]
-    new_id = max(max(existing_ids), 100) + 1
     record = {
-        "id": new_id,
+        "id": allocate_course_ids(data, 1).start,
         "weekday": weekday,
         "time": time,
         "course": course,
@@ -341,8 +417,71 @@ def add_course(weekday: str, time: str, course: str, location: str,
     return record
 
 
+def allocate_course_ids(data: dict, count: int) -> range:
+    largest_id = max((row["id"] for key in ("extra_courses", "imported_courses") for row in data[key]),
+                     default=100)
+    start = max(data["next_course_id"], largest_id + 1)
+    data["next_course_id"] = start + count
+    return range(start, start + count)
+
+
+@_serialized
+def add_course_records(courses: list[dict]) -> list[dict]:
+    """Save an already validated batch of image courses in one transaction."""
+    if not courses:
+        return []
+    data = load_user_data()
+    extra = data["extra_courses"]
+    known = {_course_key(row) for row in extra}
+    accepted = []
+    for course in courses:
+        key = _course_key(course)
+        if key not in known:
+            accepted.append(course)
+            known.add(key)
+    if not accepted:
+        return []
+    ids = allocate_course_ids(data, len(accepted))
+    records = [{"teacher": "", "type": "选修", **course, "id": course_id}
+               for course_id, course in zip(ids, accepted)]
+    extra.extend(records)
+    save_user_data(data)
+    return records
+
+
+def _course_key(course: dict) -> tuple:
+    return (course["weekday"], course["time"], course["course"], course.get("date"),
+            course.get("term_start"), tuple(course.get("weeks", ())))
+
+
+@_serialized
+def import_courses(courses: list[dict], *, source: str, replace: bool = False) -> int:
+    """Commit a validated import in one write and retain IDs and edits on matching rows."""
+    if not courses:
+        raise ValueError("课表导入需要至少一条课程记录")
+    data = load_user_data()
+    existing = {_course_key(row): row for row in data["imported_courses"]}
+    manual = {_course_key(row) for row in data["extra_courses"]}
+    incoming = {_course_key(row): row for row in courses if _course_key(row) not in manual}
+    new_ids = iter(allocate_course_ids(data, len(incoming.keys() - existing.keys())))
+    imported = {} if replace else dict(existing)
+    for key, row in incoming.items():
+        course_id = existing[key]["id"] if key in existing else next(new_ids)
+        imported[key] = {**row, "id": course_id}
+    removed_ids = {row["id"] for key, row in existing.items() if key not in imported}
+    for course_id in removed_ids:
+        data["course_updates"].pop(str(course_id), None)
+        data["course_skips"].pop(str(course_id), None)
+    data["deleted_course_ids"] = [i for i in data["deleted_course_ids"] if i not in removed_ids]
+    data["imported_courses"] = list(imported.values())
+    data["schedule_source"] = source
+    save_user_data(data)
+    return len(incoming.keys() - existing.keys())
+
+
+@_serialized
 def delete_course(course_id: int) -> bool:
-    """删除课程。如果是用户新增课程则直接移除，如果是 mock 课程则标记删除。"""
+    """删除手动课程，或为导入和演示课程记录删除标记。"""
     data = load_user_data()
     # 先检查是否在 extra_courses 中
     extra = data.setdefault("extra_courses", [])
@@ -351,7 +490,7 @@ def delete_course(course_id: int) -> bool:
             extra.pop(i)
             save_user_data(data)
             return True
-    # 否则标记删除 mock 课程
+    # 否则标记删除基线课程
     deleted = data.setdefault("deleted_course_ids", [])
     if course_id not in deleted:
         deleted.append(course_id)
@@ -359,8 +498,9 @@ def delete_course(course_id: int) -> bool:
     return True
 
 
+@_serialized
 def update_course(course_id: int, **fields) -> dict:
-    """修改课程字段。对 extra_courses 直接修改，对 mock 课程记录 overlay。"""
+    """修改手动课程，或为导入和演示课程记录覆盖字段。"""
     data = load_user_data()
     # 先检查是否在 extra_courses 中
     extra = data.setdefault("extra_courses", [])
@@ -370,7 +510,7 @@ def update_course(course_id: int, **fields) -> dict:
                 c[k] = v
             save_user_data(data)
             return c
-    # 否则记录为 mock 课程的修改 overlay
+    # 否则记录基线课程的覆盖字段
     updates = data.setdefault("course_updates", {})
     cid_str = str(course_id)
     updates.setdefault(cid_str, {}).update(fields)
@@ -400,24 +540,33 @@ def get_course_updates() -> dict:
 
 def set_budget(amount: float):
     """设置月预算金额。"""
-    data = load_user_data()
-    data["monthly_budget"] = amount
-    save_user_data(data)
+    from modules.finance import local_today, set_monthly_budget
+
+    set_monthly_budget(local_today(), amount)
 
 
 def get_budget() -> float | None:
     """获取月预算金额，None 表示未设置。"""
     data = load_user_data()
+    month = datetime.now(CAMPUS_TZ).strftime("%Y-%m")
+    if month in data["monthly_budgets"]:
+        return data["monthly_budgets"][month] / 100 or None
     return data.get("monthly_budget")
 
 
 # ========== 旅行计划相关操作 ==========
 
-def update_travel(**fields):
-    """修改旅行计划顶层字段（trip_name/date/budget/status/companions）。"""
+@_serialized
+def update_travel(*, create: bool = False, **fields):
+    """修改旅行资料，或在同一次写入中清空旧行程和清单勾选。"""
     data = load_user_data()
     overrides = data.setdefault("travel_overrides", {})
     overrides.update(fields)
+    if create:
+        data["extra_itinerary"] = []
+        data["deleted_itinerary_idxs"] = list(range(8))  # 隐藏全部种子行程
+        data["itinerary_updates"] = {}
+        data["packing_checked"] = []
     save_user_data(data)
 
 
@@ -427,6 +576,7 @@ def get_travel_overrides() -> dict:
     return data.get("travel_overrides", {})
 
 
+@_serialized
 def add_itinerary_item(time: str, activity: str, location: str,
                        cost: float = 0, icon: str = "📍") -> dict:
     """新增一个行程站点。"""
@@ -444,6 +594,7 @@ def add_itinerary_item(time: str, activity: str, location: str,
     return item
 
 
+@_serialized
 def delete_itinerary_item(index: int):
     """删除一个行程站点（索引从 0 开始，指 mock 行程列表的索引）。"""
     data = load_user_data()
@@ -453,6 +604,7 @@ def delete_itinerary_item(index: int):
     save_user_data(data)
 
 
+@_serialized
 def update_itinerary_item(index: int, **fields):
     """修改一个行程站点的字段。"""
     data = load_user_data()
@@ -480,6 +632,7 @@ def get_itinerary_updates() -> dict:
     return data.get("itinerary_updates", {})
 
 
+@_serialized
 def delete_travel_plan():
     """标记整个旅行计划为已删除。"""
     data = load_user_data()
@@ -488,16 +641,7 @@ def delete_travel_plan():
     save_user_data(data)
 
 
-def reset_travel_itinerary():
-    """重置行程数据（清空所有行程修改，用于创建全新旅行计划）。"""
-    data = load_user_data()
-    data["extra_itinerary"] = []
-    data["deleted_itinerary_idxs"] = list(range(8))  # 删除全部 mock 行程
-    data["itinerary_updates"] = {}
-    save_user_data(data)
-
-
-def _category_icon(category: str) -> str:
+def category_icon(category: str) -> str:
     """根据消费类别返回对应图标。"""
     icons = {
         "餐饮": "🍜",
@@ -514,10 +658,13 @@ def _category_icon(category: str) -> str:
 
 def list_proactive_events() -> list[dict]:
     """返回所有主动关怀事件（含历史 + 已读）。按 created_at 倒序。"""
+    return proactive_snapshot()[0]
+
+
+def proactive_snapshot() -> tuple[list[dict], list[str]]:
     data = load_user_data()
-    events = data.get("proactive_events", []) or []
-    # 稳定倒序：最新事件在前
-    return sorted(events, key=lambda e: e.get("created_at", ""), reverse=True)
+    rows = [row for row in data["proactive_events"] if isinstance(row, dict)]
+    return sorted(rows, key=lambda row: row.get("created_at") or "", reverse=True), data["proactive_read_keys"]
 
 
 def get_proactive_read_keys() -> list[str]:
@@ -526,6 +673,45 @@ def get_proactive_read_keys() -> list[str]:
     return data.get("proactive_read_keys", []) or []
 
 
+@_serialized
+def merge_proactive_scan(candidates: list[dict], now: datetime, window: timedelta) -> list[dict]:
+    """Refresh alert content without extending the original notification window."""
+    if not candidates:
+        return []
+    data = load_user_data()
+    rows = data["proactive_events"]
+    positions = {row.get("dedupe_key"): index for index, row in enumerate(rows) if isinstance(row, dict)}
+    changed = False
+    emitted = []
+    for candidate in candidates:
+        key = candidate.get("dedupe_key")
+        if not key:
+            continue
+        index = positions.get(key)
+        previous = rows[index] if index is not None else {}
+        original = previous.get("created_at", "")
+        try:
+            age = now.timestamp() - datetime.fromisoformat(original).timestamp()
+            recent = age < window.total_seconds()
+        except (ValueError, TypeError, OverflowError, OSError):
+            recent = False
+        updated = {**candidate, "created_at": original if recent else now.isoformat(timespec="seconds")}
+        if not recent:
+            emitted.append(updated)
+        if updated == previous:
+            continue
+        if index is None:
+            positions[key] = len(rows)
+            rows.append(updated)
+        else:
+            rows[index] = updated
+        changed = True
+    if changed:
+        save_user_data(data)
+    return emitted
+
+
+@_serialized
 def upsert_proactive_event(event: dict) -> None:
     """按 dedupe_key upsert 事件。已存在则更新 created_at 与字段；不存在则追加。"""
     key = event.get("dedupe_key")
@@ -542,6 +728,7 @@ def upsert_proactive_event(event: dict) -> None:
     save_user_data(data)
 
 
+@_serialized
 def mark_proactive_read(dedupe_key: str) -> None:
     """把 dedupe_key 标记为已读（去重加入 proactive_read_keys）。"""
     if not dedupe_key:

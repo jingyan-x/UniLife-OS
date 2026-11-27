@@ -1,12 +1,18 @@
 from __future__ import annotations
 
+from functools import partial
+
 import pandas as pd
 import plotly.express as px
 import streamlit as st
 
-from modules.mock_data import get_finance, get_health, get_schedule, get_travel_plan
+from modules.mock_data import get_finance, get_health, get_travel_plan
 from modules.persistence import get_packing_checked, update_packing
-from ui.components import ICON_CHART, render_section_heading, toast_and_rerun, travel_item_html
+from modules.schedule import campus_today, get_schedule
+from ui.campus_planning import render_arrival_check, render_availability
+from ui.components import ICON_CHART, render_saved_checkbox, render_section_heading, travel_item_html
+from ui.schedule_import import render_schedule_import
+from ui.submission_check import render_submission_check
 from ui.theme import (
     BAR_PALETTE,
     DASHBOARD_PALETTE,
@@ -28,6 +34,9 @@ def _finance_section(col) -> None:
             list(finance["categories"].items()),
             columns=["类别", "金额"],
         )
+        if cat_data.empty:
+            st.info("本月还没有支出记录。可以在「财务账本」记一笔或导入流水。")
+            return
         fig = px.pie(
             cat_data,
             values="金额",
@@ -61,26 +70,24 @@ def _finance_section(col) -> None:
         with m2:
             st.metric("剩余天数", f"{finance['days_left_in_month']}天", border=True)
         with m3:
-            st.metric("建议日限", f"¥{int(finance['suggested_daily'])}", border=True)
+            limit = finance["suggested_daily"]
+            st.metric("每日预算余量", f"¥{limit:.2f}" if limit is not None else "未设预算", border=True)
 
 
 def _schedule_section(col) -> None:
     with col:
-        st.markdown("#### 本周课表")
-        df = pd.DataFrame(get_schedule())
+        st.markdown("#### 课程表")
+        anchor = st.date_input("查看哪一周", value=campus_today(), key="schedule_week",
+                               help="选择要查看的周内任意一天。")
+        columns = {"weekday": "星期", "time": "时间", "course": "课程",
+                   "location": "地点", "type": "类型"}
+        df = pd.DataFrame(get_schedule(anchor), columns=list(columns)).rename(columns=columns)
         st.dataframe(
-            df[["weekday", "time", "course", "location", "type"]].rename(
-                columns={
-                    "weekday": "星期",
-                    "time": "时间",
-                    "course": "课程",
-                    "location": "地点",
-                    "type": "类型",
-                }
-            ),
+            df,
             width="stretch",
             hide_index=True,
         )
+        render_schedule_import()
 
 
 def _health_trend_section(col) -> None:
@@ -88,8 +95,8 @@ def _health_trend_section(col) -> None:
         st.markdown("#### 7 天健康趋势")
         health = get_health()
         history = health.get("history", [])
-        if not history:
-            st.info("暂无历史健康数据")
+        if not any(row.get("steps") is not None or row.get("sleep") is not None for row in history):
+            st.info("近 7 天暂无步数或睡眠记录，可以在「运动训练」补录。")
             return
 
         df_health = pd.DataFrame(history)
@@ -116,7 +123,10 @@ def _health_trend_section(col) -> None:
             annotation_text=f"目标 {health['step_goal']:,}",
         )
         fig_steps.update_layout(showlegend=False)
-        st.plotly_chart(apply_chart_theme(fig_steps, 250), width="stretch", config=PLOTLY_CONFIG)
+        if df_health["steps"].notna().any():
+            st.plotly_chart(apply_chart_theme(fig_steps, 250), width="stretch", config=PLOTLY_CONFIG)
+        else:
+            st.caption("近 7 天尚未记录步数。")
 
         st.markdown("**每日睡眠**")
         fig_sleep = px.bar(
@@ -134,7 +144,10 @@ def _health_trend_section(col) -> None:
             annotation_text="建议 7h",
         )
         fig_sleep.update_layout(showlegend=False, coloraxis_showscale=False)
-        st.plotly_chart(apply_chart_theme(fig_sleep, 250), width="stretch", config=PLOTLY_CONFIG)
+        if df_health["sleep"].notna().any():
+            st.plotly_chart(apply_chart_theme(fig_sleep, 250), width="stretch", config=PLOTLY_CONFIG)
+        else:
+            st.caption("近 7 天尚未记录睡眠。")
 
 
 def _travel_section(col) -> None:
@@ -189,19 +202,15 @@ def _travel_section(col) -> None:
             st.markdown("**必带清单**")
             packing_checked = get_packing_checked()
             for item in packing_list:
-                pack_key = f"pack_{item}"
-                is_checked = item in packing_checked
-                checked = st.checkbox(item, value=is_checked, key=pack_key)
-                if checked and not is_checked:
-                    update_packing(item, True)
-                    toast_and_rerun("已保存", "💾")
-                elif not checked and is_checked:
-                    update_packing(item, False)
-                    toast_and_rerun("已取消", "💾")
+                render_saved_checkbox(item, key=f"pack_{item}", checked=item in packing_checked,
+                                      on_change=partial(update_packing, item))
 
 
 def render_dashboard_tab() -> None:
-    render_section_heading("Personal data board", "个人数据看板", ICON_CHART, "dashboard-heading")
+    render_section_heading("个人数据看板", ICON_CHART, "dashboard-heading")
+    render_submission_check()
+    render_availability()
+    render_arrival_check()
     top_left, top_right = st.columns([1.18, 0.82], gap="large")
     _finance_section(top_left)
     _schedule_section(top_right)

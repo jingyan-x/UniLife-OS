@@ -11,6 +11,7 @@ execute_tool(name, args) 是 chat_engine 收到 LLM function_call 后调用的�
 from __future__ import annotations
 
 from datetime import datetime
+import logging
 from typing import Callable
 
 # 工具名 → 回调。回调签名：Callable[[dict], str]。
@@ -19,6 +20,7 @@ _TOOL_REGISTRY: dict[str, Callable[[dict], str]] = {}
 # 最近 N 次工具调用（非持久化，跟随进程）。只做可观测性使用。
 _MAX_RECENT = 5
 _RECENT_TOOL_CALLS: list[dict] = []
+logger = logging.getLogger(__name__)
 
 
 def execute_tool(name: str, args: dict) -> str:
@@ -41,7 +43,8 @@ def execute_tool(name: str, args: dict) -> str:
     try:
         result = fn(args)
     except Exception as e:
-        result = f"工具执行出错: {e}"
+        logger.warning("Tool %s failed: %s", name, type(e).__name__)
+        result = "工具执行出错，请检查参数或本地数据文件。"
         _record_call(name, args, result, ok=False)
         return result
     _record_call(name, args, result, ok=True)
@@ -57,7 +60,7 @@ def recent_tool_calls() -> list[dict]:
 def _record_call(name: str, args, result: str, ok: bool) -> None:
     _RECENT_TOOL_CALLS.append({
         "name": name,
-        "args": args if isinstance(args, dict) else str(args),
+        "args": {k: v for k, v in args.items() if k != "image_b64"} if isinstance(args, dict) else {},
         "result": result,
         "ok": ok,
         "at": datetime.now().isoformat(timespec="seconds"),

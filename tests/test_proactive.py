@@ -4,6 +4,9 @@ R5 · test_proactive — 6 条规则触发 + 12h 去重 + mark_read + get_alerts
 from __future__ import annotations
 
 from datetime import datetime, timedelta
+from pathlib import Path
+
+from streamlit.testing.v1 import AppTest
 
 from proactive import engine, events, rules
 from proactive.events import ProactiveEvent
@@ -29,10 +32,32 @@ def test_rules_all_return_list(tmp_data_file):
 
 def test_scan_dedupe_within_12h(tmp_data_file):
     first = engine.scan_and_persist()
-    # 首次扫描应至少触发 1 条（预算告急在当前 seed 下必然触发）
-    assert len(first) >= 1, "首次扫描应至少 1 条事件（预算 82.5% > 80%）"
+    assert first
     second = engine.scan_and_persist()
     assert second == [], f"12h 内同 dedupe_key 应去重：{second}"
+
+
+def test_quiet_refresh_preserves_notification_time_without_rewriting(tmp_data_file):
+    from modules import persistence
+
+    engine.scan_and_persist()
+    data = persistence.load_user_data()
+    original = (datetime.now() - timedelta(hours=3)).isoformat(timespec="seconds")
+    for record in data["proactive_events"]:
+        record["created_at"] = original
+    persistence.save_user_data(data)
+    before = tmp_data_file.read_bytes()
+    assert engine.scan_and_persist() == []
+    assert tmp_data_file.read_bytes() == before
+
+
+def test_dashboard_does_not_restore_dismissed_alerts(tmp_data_file):
+    engine.scan_and_persist()
+    for event in events.list_all():
+        events.mark_read(event.dedupe_key)
+    app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "app.py"), default_timeout=40).run()
+    assert not app.exception, app.exception
+    assert not any(button.label == "标为已读" for button in app.button)
 
 
 def test_mark_read_removes_from_unread(tmp_data_file):
@@ -48,17 +73,19 @@ def test_mark_read_removes_from_unread(tmp_data_file):
 def test_exercise_missing_uses_daily_target_not_exercise_flag(tmp_data_file):
     from modules import persistence
 
+    _record_three_low_step_days()
     persistence.log_exercise()
     produced = rules.check_exercise_missing()
     assert len(produced) == 1
     assert produced[0].title == "运动未达标"
-    assert "连续 5 天" in produced[0].reason
+    assert "连续 3 天" in produced[0].reason
 
 
 def test_resolved_exercise_missing_hidden_from_unread(tmp_data_file):
     from modules import persistence
     from proactive.events import ProactiveEvent
 
+    _record_three_low_step_days()
     events.upsert(ProactiveEvent(
         event_type="exercise_missing",
         severity="medium",
@@ -71,6 +98,42 @@ def test_resolved_exercise_missing_hidden_from_unread(tmp_data_file):
     assert "exercise_missing" in [e.dedupe_key for e in engine.list_unread()]
     persistence.log_steps(9000)
     assert "exercise_missing" not in [e.dedupe_key for e in engine.list_unread()]
+
+
+def test_resolved_todo_and_packing_alerts_leave_unread(tmp_data_file):
+    from modules import persistence
+    from modules.finance import local_today
+
+    today = local_today().isoformat()
+    todo = persistence.add_todo("验收待办", today)
+    todo_key = f"todo_due:{todo['id']}"
+    trip_key = "travel_packing:验收出行"
+    persistence.update_travel(trip_name="验收出行", date=today, packing_list=["水杯"])
+
+    def unread_keys():
+        engine.scan_and_persist()
+        return {event.dedupe_key for event in engine.list_unread()}
+
+    assert {todo_key, trip_key} <= unread_keys()
+
+    persistence.update_todo_status(todo["id"], True)
+    persistence.update_packing("水杯", True)
+    assert not {todo_key, trip_key} & unread_keys()
+
+    persistence.update_packing("水杯", False)
+    assert trip_key in unread_keys()
+    persistence.delete_travel_plan()
+    assert trip_key not in unread_keys()
+    assert {todo_key, trip_key} <= {event.dedupe_key for event in events.list_all()}
+
+
+def _record_three_low_step_days():
+    from modules.finance import local_today
+    from modules.fitness import record_daily_metrics
+
+    today = local_today()
+    for offset in range(3):
+        record_daily_metrics(today - timedelta(days=offset), steps=3000)
 
 
 def test_dedupe_expires_after_window(tmp_data_file):

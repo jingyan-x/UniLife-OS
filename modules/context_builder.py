@@ -12,7 +12,7 @@ UniLife OS — Context Builder（R1 新增）
 from __future__ import annotations
 
 import re
-from datetime import datetime
+from modules.schedule import campus_today
 
 
 def build_context_summary() -> dict:
@@ -27,7 +27,6 @@ def build_context_summary() -> dict:
     """
     # 延迟导入：打破 mock_data <-> context_builder 的循环。
     from modules.mock_data import (
-        get_schedule,  # noqa: F401  (保留给未来扩展，例如周视图摘要)
         get_today_schedule,
         get_finance,
         get_health,
@@ -46,25 +45,15 @@ def build_context_summary() -> dict:
 
     # ---- 财务摘要 ----
     finance_summary = (
-        f"本月预算 {finance['monthly_budget']}元，"
-        f"已花费 {finance['spent']}元（{finance['budget_usage_pct']}%），"
-        f"剩余 {finance['remaining']}元。"
-        f"日均消费 {finance['daily_avg_spent']}元，"
-        f"本月还剩 {finance['days_left_in_month']} 天，"
-        f"建议每天控制在 {finance['suggested_daily']}元以内。"
-        f"{'⚠️ 预算已超过80%，需要注意节省！' if finance['budget_usage_pct'] > 80 else ''}"
-        f"\n消费前三：{'、'.join(list(finance['categories'].keys())[:3])}"
+        f"本月收入 {finance['income']:.2f} 元，支出 {finance['spent']:.2f} 元。"
+        + (f"预算剩余 {finance['remaining']:.2f} 元。" if finance["remaining"] is not None else "月预算尚未设置。")
     )
 
     # ---- 健康摘要 ----
     health_summary = (
-        f"今日步数 {health['today_steps']}/{health['step_goal']}，"
-        f"昨晚睡眠 {health['sleep_hours']}小时（{health['sleep_quality']}），"
-        f"本周运动 {health['exercise_this_week']}/{health['exercise_goal']}次，"
-        f"喝水 {health['water_cups']}/{health['water_goal']}杯。"
-        f"健康记录连续 {health['checkin_streak']}天。"
-        f"日运动目标已连续 {health['exercise_target_miss_streak']} 天未达标。"
-        f"BMI: {health['bmi']}，体重 {health['weight']}kg。"
+        f"今日步数 {health['today_steps'] if health['today_steps'] is not None else '未记录'}，"
+        f"本周活动 {health['exercise_this_week']} 天，已记训练 {health['week_minutes']} 分钟，"
+        f"今日已记录饮水 {health['water_cups']} 杯。"
     )
 
     # ---- 待办摘要 ----
@@ -81,7 +70,7 @@ def build_context_summary() -> dict:
     today_courses = get_today_schedule()
     weekday_map = {0: "周一", 1: "周二", 2: "周三",
                    3: "周四", 4: "周五", 5: "周六", 6: "周日"}
-    today_weekday = weekday_map[datetime.now().weekday()]
+    today_weekday = weekday_map[campus_today().weekday()]
 
     if today_courses:
         schedule_summary = f"今天（{today_weekday}）有 {len(today_courses)} 节课：\n"
@@ -90,7 +79,7 @@ def build_context_summary() -> dict:
                 f"  - {c['time']} {c['course']}（{c['location']}）\n"
             )
     else:
-        schedule_summary = f"今天（{today_weekday}）没有课，可以自由安排 🎉"
+        schedule_summary = f"今天（{today_weekday}）的课表暂无课程"
 
     if exams:
         schedule_summary += "\n📝 近期考试：\n"

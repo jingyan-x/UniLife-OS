@@ -6,6 +6,8 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 from unittest.mock import patch
 
+import pytest
+
 from modules import persistence
 
 
@@ -13,6 +15,21 @@ def test_default_data_initialized(tmp_data_file):
     data = persistence.load_user_data()
     for k in persistence._DEFAULT_DATA.keys():
         assert k in data, f"默认字段 {k} 缺失"
+
+
+@pytest.mark.parametrize("raw", [b'{"extra_transactions":[', b'[]', b'{"workouts":null}', b'\xff'])
+def test_unreadable_json_keeps_original_file(tmp_data_file, raw):
+    tmp_data_file.write_bytes(raw)
+    with pytest.raises(persistence.DataFileError):
+        persistence.load_user_data()
+    assert tmp_data_file.read_bytes() == raw
+
+
+def test_old_todo_is_hidden_without_destroying_history(tmp_data_file):
+    old = (datetime.now() - timedelta(days=10)).date().isoformat()
+    record = persistence.add_todo("旧记录保留", old)
+    assert all(row["id"] != record["id"] for row in persistence.get_extra_todos())
+    assert record in persistence.load_user_data()["extra_todos"]
 
 
 def test_add_expense_persists(tmp_data_file):

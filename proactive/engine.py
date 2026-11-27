@@ -13,6 +13,7 @@ from __future__ import annotations
 import sys
 from datetime import datetime, timedelta
 
+from modules.persistence import merge_proactive_scan
 from proactive import events as ev_module
 from proactive.events import ProactiveEvent
 from proactive.rules import ALL_RULES
@@ -21,44 +22,19 @@ from proactive.rules import ALL_RULES
 DEDUPE_WINDOW_HOURS = 12
 
 
-def _recently_emitted(dedupe_key: str, now: datetime) -> bool:
-    """同 dedupe_key 在 DEDUPE_WINDOW_HOURS 内是否已记录。"""
-    window = timedelta(hours=DEDUPE_WINDOW_HOURS)
-    for event in ev_module.list_all():
-        if event.dedupe_key != dedupe_key:
-            continue
-        if not event.created_at:
-            continue
-        try:
-            emitted_at = datetime.fromisoformat(event.created_at)
-        except ValueError:
-            continue
-        if now - emitted_at < window:
-            return True
-    return False
-
-
 def scan_and_persist() -> list[ProactiveEvent]:
     """跑所有规则，对未在 12h 内发过的事件 upsert 并返回新事件列表。"""
     now = datetime.now()
-    new_events: list[ProactiveEvent] = []
+    candidates = []
     for rule_fn in ALL_RULES:
         try:
             produced = rule_fn() or []
         except Exception as e:  # pragma: no cover — 规则 bug 不影响主流程
             print(f"[proactive] rule {rule_fn.__name__} failed: {e}", file=sys.stderr)
             continue
-        for ev in produced:
-            if not isinstance(ev, ProactiveEvent):
-                continue
-            recently = _recently_emitted(ev.dedupe_key, now)
-            if recently:
-                # 数据可能变了（如预算金额），更新事件内容但不计入新事件
-                ev_module.upsert(ev)
-                continue
-            ev_module.upsert(ev)
-            new_events.append(ev)
-    return new_events
+        candidates.extend(event.to_dict() for event in produced if isinstance(event, ProactiveEvent))
+    fresh = merge_proactive_scan(candidates, now, timedelta(hours=DEDUPE_WINDOW_HOURS))
+    return [ev_module.from_dict(row) for row in fresh]
 
 
 def list_unread(limit: int | None = None) -> list[ProactiveEvent]:

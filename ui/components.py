@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+from collections.abc import Callable
 import html as html_mod
+from datetime import datetime
 
 import streamlit as st
 
-from config import DEEPSEEK_API_KEY
+from ui.model_settings import active_chat_settings
+from modules.schedule_import import CAMPUS_TZ, WEEKDAYS
 from modules.mock_data import (
     build_context_summary,
     get_alerts,
@@ -27,16 +30,6 @@ ICON_SPARKLES = (
     'l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 '
     '1.594-1.594zM20 2v4m2-2h-4"/>'
     '<circle fill="currentColor" cx="4" cy="20" r="2"/></g></svg>'
-)
-ICON_BELL = (
-    '<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" '
-    'viewBox="0 0 24 24" aria-hidden="true">'
-    '<path fill="none" stroke="currentColor" stroke-linecap="round" '
-    'stroke-linejoin="round" stroke-width="2" d="M10.268 21a2 2 0 0 0 '
-    '3.464 0M22 8c0-2.3-.8-4.3-2-6M3.262 15.326A1 1 0 0 0 '
-    '4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 '
-    '8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326M4 2C2.8 '
-    '3.7 2 5.7 2 8"/></svg>'
 )
 ICON_CHART = (
     '<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" '
@@ -72,34 +65,45 @@ def apply_pending_toast() -> None:
         del st.session_state._pending_toast
 
 
+def render_saved_checkbox(label: str, *, key: str, checked: bool, on_change: Callable[[bool], None]) -> None:
+    """Hydrate from saved data and write only in response to a user toggle."""
+    st.session_state[key] = checked
+    st.checkbox(label, key=key, on_change=lambda: on_change(st.session_state[key]))
+
+
 def section_heading_html(
-    eyebrow: str,
     title: str,
     icon_svg: str = "",
     class_name: str = "",
 ) -> str:
-    safe_eyebrow = html_mod.escape(eyebrow)
     safe_title = html_mod.escape(title)
     safe_class = html_mod.escape(class_name)
     icon = f'<span class="section-icon">{icon_svg}</span>' if icon_svg else ""
     return (
         f'<div class="section-heading {safe_class}">'
-        '<div>'
-        f'<span class="section-eyebrow">{icon}{safe_eyebrow}</span>'
-        f'<div class="section-title">{safe_title}</div>'
-        '</div>'
+        f'{icon}<h2 class="section-title">{safe_title}</h2>'
         '</div>'
     )
 
 
 def render_section_heading(
-    eyebrow: str,
     title: str,
     icon_svg: str = "",
     class_name: str = "",
 ) -> None:
     st.markdown(
-        section_heading_html(eyebrow, title, icon_svg, class_name),
+        section_heading_html(title, icon_svg, class_name),
+        unsafe_allow_html=True,
+    )
+
+
+def render_empty_state(asset: str, title: str, guidance: str) -> None:
+    st.markdown(
+        '<figure class="workspace-empty">'
+        f'<img src="./app/static/{html_mod.escape(asset)}.webp" alt="" width="176" height="176" loading="lazy">'
+        '<figcaption>'
+        f'<strong>{html_mod.escape(title)}</strong><p>{html_mod.escape(guidance)}</p>'
+        '</figcaption></figure>',
         unsafe_allow_html=True,
     )
 
@@ -149,86 +153,73 @@ def travel_item_html(
     )
 
 
-def _hero_metrics() -> list[tuple[str, str, str]]:
-    today_classes = len(get_today_schedule())
-    pending_todos = sum(1 for t in get_todos() if not t["done"])
+def _hero_metrics() -> list[tuple[str, str, str, str, float]]:
+    courses = get_today_schedule()
+    pending = [todo for todo in get_todos() if not todo["done"]]
     finance = get_finance()
     health = get_health()
+    balance = finance["remaining"]
+    budget_note = f"{'超出' if balance < 0 else '剩余'} ¥{abs(balance):,.2f}" if balance is not None else "未设月预算"
+    usage = finance["budget_usage_pct"]
+    water, target = health["water_cups"], health["water_goal"]
+    first_slot = f"首节 {courses[0]['time']}" if courses else "今天没有已记录课程"
     return [
-        ("今日课程", f"{today_classes} 节", "排程已同步"),
-        ("待办压力", f"{pending_todos} 项", "优先级待处理"),
-        ("预算使用", f"{int(finance['budget_usage_pct'])}%", f"剩 ¥{int(finance['remaining'])}"),
-        ("今日喝水", f"{health['water_cups']}/{health['water_goal']}", f"目标 {health['water_goal']} 杯"),
+        ("schedule", "今日课程", f"{len(courses)} 节", first_slot, 0),
+        ("tasks", "待完成", f"{len(pending)} 项", "待办事项", 0),
+        ("budget", "预算使用", f"{usage:g}%" if finance["monthly_budget"] else "—", budget_note, usage),
+        ("water", "今日喝水", f"{water}/{target} 杯",
+         f"还差 {target - water} 杯" if water < target else "已达目标", 100 * water / target if target else 0),
     ]
 
 
-def _hero_metric_tile(label: str, value: str, note: str) -> str:
+def _hero_metric_tile(kind: str, label: str, value: str, note: str, progress: float) -> str:
     safe_label = html_mod.escape(label)
     safe_value = html_mod.escape(value)
     safe_note = html_mod.escape(note)
     return (
         '<div class="hero-metric">'
-        f'<span class="hero-metric-label">{safe_label}</span>'
+        f'<dt class="hero-metric-label">{safe_label}</dt>'
+        '<dd class="hero-metric-reading">'
         f'<strong class="hero-metric-value">{safe_value}</strong>'
         f'<small class="hero-metric-note">{safe_note}</small>'
+        f'<span class="hero-mark hero-mark--{kind}" style="--reading: {min(max(progress, 0), 100):g}%"'
+        ' aria-hidden="true"></span>'
+        '</dd>'
         '</div>'
     )
 
 
 def render_header() -> None:
-    metrics_html = "".join(
-        _hero_metric_tile(label, value, note)
-        for label, value, note in _hero_metrics()
-    )
-    ai_state = "AI 在线" if DEEPSEEK_API_KEY else "离线模式"
-    status_class = "is-online" if DEEPSEEK_API_KEY else "is-offline"
+    metrics_html = "".join(_hero_metric_tile(*item) for item in _hero_metrics())
+    today = datetime.now(CAMPUS_TZ).date()
+    day_label = f"{today.month}月{today.day}日 {WEEKDAYS[today.weekday()]}"
+    configured = bool(active_chat_settings().api_key)
+    ai_state = "AI 已配置" if configured else "离线模式"
+    status_class = "is-online" if configured else "is-offline"
     st.markdown(
-        '<section class="main-header">'
+        '<section class="main-header" aria-labelledby="workspace-title">'
+        '<div class="hero-masthead">'
         '<div class="hero-copy">'
-        f'<span class="hero-eyebrow"><span class="hero-icon">{ICON_CAP}</span>'
-        'Campus Life Operating System</span>'
-        '<div class="hero-title">UniLife OS</div>'
-        '<p class="hero-desc">把课程、消费、健康、待办和出行整理成一个清晰的学生生活操控台。需要操作时，直接和 AI 对话。</p>'
+        '<h1 class="hero-title" id="workspace-title" translate="no">UniLife OS</h1>'
+        '<p class="hero-desc">查课表、记账、排计划。<br>告诉 AI 你想完成什么。</p>'
+        '<div class="hero-meta">'
+        f'<time datetime="{today.isoformat()}">{day_label}</time>'
         f'<div class="hero-status {status_class}">'
         '<span class="hero-status-dot"></span>'
         f'{html_mod.escape(ai_state)}'
         '</div>'
         '</div>'
-        f'<div class="hero-metrics">{metrics_html}</div>'
+        '</div>'
+        '<div class="hero-art" aria-hidden="true">'
+        '<span class="hero-ring"></span>'
+        '<img class="hero-companion" src="./app/static/campus-companion.webp" width="480" height="480"'
+        ' alt="" decoding="async" fetchpriority="high">'
+        '</div>'
+        '</div>'
+        f'<dl class="hero-metrics" aria-label="今日概览">{metrics_html}</dl>'
         '</section>',
         unsafe_allow_html=True,
     )
-
-
-_MAX_VISIBLE_ALERTS = 3
-
-
-def _event_to_alert(event) -> dict:
-    icon_by_type = {
-        "budget_risk": "💰",
-        "todo_due": "🔥",
-        "exam_near": "📝",
-        "sleep_short": "😴",
-        "exercise_missing": "🏃",
-        "travel_packing": "🧳",
-    }
-    return {
-        "type": event.event_type,
-        "icon": icon_by_type.get(event.event_type, "🔔"),
-        "title": event.title,
-        "message": event.reason,
-        "suggested_action": event.suggested_action,
-        "dedupe_key": event.dedupe_key,
-        "severity": event.severity,
-    }
-
-
-def _fallback_active_alerts(limit: int = 5) -> list[dict]:
-    """首页视觉区兜底：未读为空时仍展示当前活跃事件，避免主动关怀整块消失。"""
-    from proactive import engine, events
-
-    engine.scan_safely()
-    return [_event_to_alert(event) for event in events.list_all()[:limit]]
 
 
 def _alert_card_with_action(alert: dict, index: int) -> None:
@@ -256,31 +247,18 @@ def _alert_card_with_action(alert: dict, index: int) -> None:
 def render_alerts() -> None:
     alerts = get_alerts()
     if not alerts:
-        alerts = _fallback_active_alerts()
-    if not alerts:
         return
 
-    st.markdown(
-        '<div class="proactive-heading">'
-        '<div class="proactive-heading-left">'
-        f'<span class="section-icon">{ICON_BELL}</span>'
-        '<span>Proactive care</span>'
-        '</div>'
-        '<div class="proactive-heading-title">主动关怀</div>'
-        '</div>',
-        unsafe_allow_html=True,
-    )
-    top = alerts[:_MAX_VISIBLE_ALERTS]
-    cols = st.columns(len(top))
-    for i, alert in enumerate(top):
-        with cols[i]:
-            _alert_card_with_action(alert, i)
-
-    if len(alerts) > _MAX_VISIBLE_ALERTS:
-        rest = alerts[_MAX_VISIBLE_ALERTS:]
-        with st.expander(f"查看其余 {len(rest)} 条"):
-            for j, alert in enumerate(rest, start=_MAX_VISIBLE_ALERTS):
-                _alert_card_with_action(alert, j)
+    urgent = sum(alert.get("severity") == "high" for alert in alerts)
+    summary = f"主动关怀 · {len(alerts)} 条未读"
+    if urgent:
+        summary += f" · {urgent} 条紧急"
+    with st.container(key="care-summary"), st.expander(summary, icon=":material/notifications:"):
+        for offset in range(0, len(alerts), 3):
+            row = alerts[offset:offset + 3]
+            for index, (column, alert) in enumerate(zip(st.columns(len(row)), row), offset):
+                with column:
+                    _alert_card_with_action(alert, index)
 
 
 def generate_welcome() -> str:
@@ -289,14 +267,12 @@ def generate_welcome() -> str:
 
     lines = [
         "欢迎回来，我是 **UniLife**，你的校园生活助手。\n",
-        "今天先看这几件事：\n",
+        "今天先看这几件事。\n",
+        "- **课程** · " + context["schedule_summary"].split("\n")[0],
+        "- **财务** · " + context["finance_summary"].split("\n")[0],
+        "- **待办** · " + context["todo_summary"].split("\n")[0],
+        "- **健康** · " + context["health_summary"].split("。")[0] + "。",
     ]
-
-    lines.append("📅 **课程** · " + context["schedule_summary"].split("\n")[0])
-    lines.append("💰 **财务** · " + context["finance_summary"].split("\n")[0])
-    lines.append("📝 **待办** · " + context["todo_summary"].split("\n")[0])
-    health_parts = context["health_summary"].split("。")
-    lines.append("🏥 **健康** · " + (health_parts[0] + "。" if health_parts[0] else ""))
 
     if alerts:
         lines.append(

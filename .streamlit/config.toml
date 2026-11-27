@@ -12,6 +12,7 @@ font = "sans serif"
 
 [server]
 # 默认端口与开发体验设置
+address = "127.0.0.1"
 headless = false
 runOnSave = true
 enableStaticServing = true

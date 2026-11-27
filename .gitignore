@@ -1,10 +1,20 @@
 .env
+.env.*
+!.env.example
+.claude/settings.local.json
+.streamlit/secrets.toml
+data/
+
+.venv/
+.uv-cache/
+.pytest_cache/
 __pycache__/
 *.pyc
 *.bak
 .idea/
 .vscode/
-data/user_data.json
+tmp/
+.streamlit-*.log
 
 # Non-code files (user-specified exclusions)
 *.png
@@ -12,7 +22,5 @@ data/user_data.json
 *.jpeg
 *.gif
 *.pptx
-tmp/
-.streamlit-*.log
 技术方案文档.md
 UniLife_OS_*.pptx

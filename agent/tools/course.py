@@ -4,7 +4,10 @@
 """
 from __future__ import annotations
 
-from modules.mock_data import get_schedule
+from datetime import date
+
+from modules.schedule import get_all_courses, get_schedule
+from modules.schedule_import import WEEKDAYS
 from modules.persistence import (
     add_course as persist_add_course,
     delete_course as persist_delete_course,
@@ -29,7 +32,8 @@ SCHEMAS: list[dict] = [
                         "type": "string",
                         "description": "星期几，如 '周一'、'周二'。不传则查询整周。",
                         "enum": ["周一", "周二", "周三", "周四", "周五", "周六", "周日"],
-                    }
+                    },
+                    "week_of": {"type": "string", "description": "目标周内任意日期 YYYY-MM-DD。省略查询本周。"},
                 },
                 "required": [],
             },
@@ -125,27 +129,21 @@ DISPLAY_NAMES: dict[str, str] = {
 
 def _format_course_line(c: dict) -> str:
     """格式化单条课程信息，跳过空字段。"""
-    parts = [c["location"]]
-    if c.get("teacher"):
-        parts.append(c["teacher"])
-    parts.append(c["type"])
-    return f"- {c['time']} {c['course']}（{'，'.join(parts)}）"
+    parts = [c.get(key) for key in ("location", "teacher", "type") if c.get(key)]
+    return f"- [{c['id']}] {c['time']} {c['course']}（{'，'.join(parts)}）"
 
 
 def _find_course_by_name(name: str) -> dict | str | None:
     """在当前课表中按名称匹配课程。
     返回: dict（唯一匹配）/ str（多个匹配时的错误提示）/ None（无匹配）。
     """
-    schedule = get_schedule()
-    for c in schedule:
-        if c["course"] == name:
-            return c
-    matches = [c for c in schedule if name in c["course"]]
+    schedule = get_all_courses()
+    matches = [c for c in schedule if c["course"] == name] or [c for c in schedule if name in c["course"]]
     if len(matches) == 1:
         return matches[0]
     if len(matches) > 1:
-        names = "、".join(f"[{c['id']}]{c['course']}" for c in matches)
-        return f"匹配到多门课程：{names}，请指定课程 ID 或更精确的名称。"
+        names = "、".join(f"[{c['id']}] {c.get('date', c['weekday'])} {c['time']} {c['course']}" for c in matches[:12])
+        return f"匹配到 {len(matches)} 条课程：{names}。请按周查询并指定课程 ID。"
     return None
 
 
@@ -155,8 +153,14 @@ def _find_course_by_name(name: str) -> dict | str | None:
 
 def _exec_query_schedule(args: dict) -> str:
     day = args.get("day")
+    week_of = args.get("week_of")
+    try:
+        anchor = date.fromisoformat(week_of) if week_of else None
+    except (ValueError, TypeError):
+        return "请选择 YYYY-MM-DD 格式的日期。"
+    schedule = get_schedule(anchor)
     if day:
-        courses = [c for c in get_schedule() if c["weekday"] == day]
+        courses = [c for c in schedule if c["weekday"] == day]
         if not courses:
             return f"{day}没有课，可以自由安排！"
         lines = [f"{day}的课程安排："]
@@ -164,15 +168,13 @@ def _exec_query_schedule(args: dict) -> str:
             lines.append(_format_course_line(c))
         return "\n".join(lines)
 
-    schedule = get_schedule()
     if not schedule:
-        return "课表为空，还没有任何课程。"
-    weekday_order = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"]
+        return "该周课表暂无课程。可在数据看板导入个人课表。"
     grouped: dict[str, list[dict]] = {}
     for c in schedule:
         grouped.setdefault(c["weekday"], []).append(c)
-    lines = ["本周课表："]
-    for wd in weekday_order:
+    lines = [f"{anchor.isoformat()} 所在周课表：" if anchor else "本周课表："]
+    for wd in WEEKDAYS:
         if wd in grouped:
             lines.append(f"\n📅 {wd}：")
             for c in grouped[wd]:
@@ -211,7 +213,7 @@ def _exec_delete_course(args: dict) -> str:
         course_id = found["id"]
 
     course_id = int(course_id)
-    schedule = get_schedule()
+    schedule = get_all_courses()
     target = next((c for c in schedule if c["id"] == course_id), None)
     if not target:
         return f"未找到 ID 为 {course_id} 的课程。"
@@ -246,7 +248,7 @@ def _exec_update_course(args: dict) -> str:
         course_id = found["id"]
 
     course_id = int(course_id)
-    schedule = get_schedule()
+    schedule = get_all_courses()
     target = next((c for c in schedule if c["id"] == course_id), None)
     if not target:
         return f"未找到 ID 为 {course_id} 的课程。"
@@ -259,6 +261,8 @@ def _exec_update_course(args: dict) -> str:
 
     if not fields:
         return "没有提供需要修改的字段。请指定要修改的内容（如时间、地点、教师等）。"
+    if target.get("date") and "weekday" in fields and fields["weekday"] != target["weekday"]:
+        return "这节课有固定日期。请修改原表格中的日期后重新导入。"
 
     persist_update_course(course_id, **fields)
     field_names = {"weekday": "星期", "time": "时间", "course": "课程名",

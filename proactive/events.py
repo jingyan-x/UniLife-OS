@@ -25,7 +25,7 @@ from modules.persistence import (
     list_proactive_events,
     upsert_proactive_event,
     mark_proactive_read,
-    get_proactive_read_keys,
+    proactive_snapshot,
 )
 
 
@@ -68,24 +68,28 @@ def list_all() -> list[ProactiveEvent]:
     return [from_dict(e) for e in list_proactive_events()]
 
 
-def _is_still_active(event: ProactiveEvent) -> bool:
-    """过滤状态已经恢复的旧提醒，避免继续进入 UI / LLM 上下文。"""
-    try:
-        if event.event_type == "exercise_missing":
-            from modules.mock_data import get_health
-            return get_health().get("exercise_target_miss_streak", 0) >= 3
-        if event.event_type == "budget_risk":
-            from modules.mock_data import get_finance
-            return get_finance().get("budget_usage_pct", 0) > 80
-    except Exception:
-        return True
-    return True
-
-
 def list_unread(limit: int | None = None) -> list[ProactiveEvent]:
-    """未读事件（倒序，最多 limit 条）。"""
-    read = set(get_proactive_read_keys())
-    events = [e for e in list_all() if e.dedupe_key not in read and _is_still_active(e)]
+    """用产生事件的同一条规则过滤已解决的提醒，保留历史记录。"""
+    from proactive.rules import RULES_BY_EVENT_TYPE
+
+    rows, read_keys = proactive_snapshot()
+    read = set(read_keys)
+    active_keys: dict[str, set[str] | None] = {}
+    events = []
+    for row in rows:
+        event = from_dict(row)
+        if event.dedupe_key in read:
+            continue
+        event_type = event.event_type
+        rule = RULES_BY_EVENT_TYPE.get(event_type)
+        if rule is not None and event_type not in active_keys:
+            try:
+                active_keys[event_type] = {candidate.dedupe_key for candidate in rule()}
+            except Exception:
+                active_keys[event_type] = None
+        keys = active_keys.get(event_type)
+        if keys is None or event.dedupe_key in keys:
+            events.append(event)
     if limit is not None:
         events = events[:limit]
     return events

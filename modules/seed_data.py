@@ -184,7 +184,7 @@ _TRAVEL_BASE: dict = {
     "packing_list": ["充电宝", "防晒霜", "学生证(门票优惠)", "水杯", "零食"],
 }
 
-# 8 条 —— 与 persistence.reset_travel_itinerary() 里的 range(8) 严格对应，不要改长度。
+# 8 条，创建新旅行时由 persistence.update_travel 隐藏。
 _TRAVEL_ITINERARY_TEMPLATE: list[dict] = [
     {"time": "08:00",       "activity": "学校出发(地铁)",
      "location": "大学城站",   "cost": 8.00,  "icon": "🚇"},

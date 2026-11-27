@@ -21,11 +21,10 @@ from modules.vision import (
     recognize_schedule,
     recognize_packing,
 )
-from modules.persistence import (
-    add_expense,
-    add_course as persist_add_course,
-)
-from modules.mock_data import get_schedule, get_travel_plan
+from modules.mock_data import get_travel_plan
+from modules.persistence import add_course_records, add_expense
+from modules.schedule import get_schedule
+from modules.schedule_import import WEEKDAYS
 
 from agent.tools._validators import validate_non_empty_str
 
@@ -69,16 +68,12 @@ SCHEMAS: list[dict] = [
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "image_b64": {
-                        "type": "string",
-                        "description": "小票图片的 base64 编码（前端已上传后注入 user 消息）",
-                    },
                     "note": {
                         "type": "string",
                         "description": "可选备注，会附加在 item 名后",
                     },
                 },
-                "required": ["image_b64"],
+                "required": [],
             },
         },
     },
@@ -92,13 +87,8 @@ SCHEMAS: list[dict] = [
             ),
             "parameters": {
                 "type": "object",
-                "properties": {
-                    "image_b64": {
-                        "type": "string",
-                        "description": "课表截图的 base64 编码",
-                    },
-                },
-                "required": ["image_b64"],
+                "properties": {},
+                "required": [],
             },
         },
     },
@@ -112,13 +102,8 @@ SCHEMAS: list[dict] = [
             ),
             "parameters": {
                 "type": "object",
-                "properties": {
-                    "image_b64": {
-                        "type": "string",
-                        "description": "食物照片的 base64 编码",
-                    },
-                },
-                "required": ["image_b64"],
+                "properties": {},
+                "required": [],
             },
         },
     },
@@ -132,13 +117,8 @@ SCHEMAS: list[dict] = [
             ),
             "parameters": {
                 "type": "object",
-                "properties": {
-                    "image_b64": {
-                        "type": "string",
-                        "description": "行李照片的 base64 编码",
-                    },
-                },
-                "required": ["image_b64"],
+                "properties": {},
+                "required": [],
             },
         },
     },
@@ -202,18 +182,20 @@ def _exec_import_courses_from_image(args: dict) -> str:
     existing = get_schedule()
     existing_keys = {(c["weekday"], c["time"], c["course"]) for c in existing}
 
-    imported, skipped = [], []
-    valid_weekdays = {"周一", "周二", "周三", "周四", "周五", "周六", "周日"}
-
-    for c in courses:
-        name = (c.get("name") or "").strip()
-        weekday = (c.get("day") or c.get("weekday") or "").strip()
-        time = (c.get("time") or "").strip()
-        location = (c.get("location") or "").strip()
-
-        if not (name and weekday and time):
+    staged, skipped = [], []
+    invalid = 0
+    for course in courses:
+        if not isinstance(course, dict):
+            invalid += 1
             continue
-        if weekday not in valid_weekdays:
+        fields = (course.get("name"), course.get("day") or course.get("weekday"),
+                  course.get("time"), course.get("location") or "")
+        if not all(isinstance(field, str) for field in fields):
+            invalid += 1
+            continue
+        name, weekday, time, location = (field.strip() for field in fields)
+        if not name or not time or weekday not in WEEKDAYS:
+            invalid += 1
             continue
 
         key = (weekday, time, name)
@@ -221,21 +203,30 @@ def _exec_import_courses_from_image(args: dict) -> str:
             skipped.append(f"{weekday} {time} {name}")
             continue
 
-        record = persist_add_course(weekday, time, name, location or "待补充")
-        imported.append(f"{weekday} {time} {name}（ID={record['id']}）")
+        staged.append({"weekday": weekday, "time": time, "course": name,
+                       "location": location or "待补充"})
         existing_keys.add(key)
 
+    imported = add_course_records(staged) if staged else []
+    if len(imported) != len(staged):
+        written_keys = {(row["weekday"], row["time"], row["course"]) for row in imported}
+        for row in staged:
+            key = (row["weekday"], row["time"], row["course"])
+            if key not in written_keys:
+                skipped.append(" ".join(key))
     lines = []
     if imported:
         lines.append(f"已导入 {len(imported)} 门课程：")
-        for x in imported:
-            lines.append(f"  - {x}")
+        for record in imported:
+            lines.append(f"  - {record['weekday']} {record['time']} {record['course']}（ID={record['id']}）")
     if skipped:
         lines.append(f"跳过 {len(skipped)} 门已存在的课程：")
         for x in skipped:
             lines.append(f"  - {x}")
     if not imported and not skipped:
         lines.append("识别到的课程数据不完整，未导入任何课程。")
+    elif invalid:
+        lines.append(f"跳过 {invalid} 门信息不完整的课程。")
     return "\n".join(lines)
 
 

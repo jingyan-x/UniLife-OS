@@ -32,9 +32,9 @@ def validate_sleep_hours(hours) -> str | None:
 
 
 def validate_exercise_goal(goal) -> str | None:
-    """每周运动目标：整数 3-7。"""
-    if goal not in (3, 4, 5, 6, 7):
-        return "运动目标须在 3～7 次之间。"
+    """每周活动目标天数。"""
+    if type(goal) is not int or not 1 <= goal <= 7:
+        return "运动目标须为每周 1～7 天。"
     return None
 
 

@@ -18,6 +18,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 from typing import Callable
 
+from modules.schedule_import import CAMPUS_TZ
 from proactive.events import ProactiveEvent
 
 
@@ -32,28 +33,22 @@ def check_budget_risk() -> list[ProactiveEvent]:
     usage = finance.get("budget_usage_pct", 0)
     if usage <= 80:
         return []
-    now = datetime.now()
+    remaining = finance["remaining"]
+    status = f"超出 ¥{-remaining:,.2f}" if remaining < 0 else f"剩余 ¥{remaining:,.2f}"
     return [ProactiveEvent(
         event_type="budget_risk",
         severity="high",
         title="预算告急",
-        reason=(
-            f"本月预算已用 {usage}%，仅剩 ¥{finance.get('remaining', 0):.0f}。"
-            f"按剩余 {finance.get('days_left_in_month', 0)} 天均摊，每天只能花 "
-            f"¥{finance.get('suggested_daily', 0):.0f}。"
-        ),
-        suggested_action=(
-            f"接下来几天优先控制餐饮/娱乐支出，每天控制在 "
-            f"¥{finance.get('suggested_daily', 0):.0f} 以内。"
-        ),
-        dedupe_key=f"budget_risk:{now.strftime('%Y-%m')}",
+        reason=f"本月预算已用 {usage}%，{status}。",
+        suggested_action="在财务账本查看分类预算和当月流水。",
+        dedupe_key=f"budget_risk:{finance['month']}",
     )]
 
 
 def check_todo_due() -> list[ProactiveEvent]:
     """未完成待办中，deadline 在今天~明天之间的每条产生一个事件。"""
     from modules.mock_data import get_todos
-    today = datetime.now().date()
+    today = datetime.now(CAMPUS_TZ).date()
     horizon = today + timedelta(days=1)  # 24h 窗口（今天 + 明天）
     events = []
     for t in get_todos():
@@ -72,7 +67,7 @@ def check_todo_due() -> list[ProactiveEvent]:
             severity="high" if "紧急" in t.get("priority", "") or days_left == 0 else "medium",
             title="待办到期",
             reason=f"{when}截止：{t.get('task', '(未命名)')}（{t.get('priority', '')}）。",
-            suggested_action="打开待办 Tab 把它安排进今天的时间块，完成后记得勾选。",
+            suggested_action="在侧栏的「待办事项」核对截止时间，完成后勾选。",
             dedupe_key=f"todo_due:{t['id']}",
         ))
     return events
@@ -105,13 +100,14 @@ def check_sleep_short() -> list[ProactiveEvent]:
     from modules.mock_data import get_health
     history = get_health().get("history", [])
     # 过滤掉今日，取最近 3 天历史
-    today_str = datetime.now().strftime("%Y-%m-%d")
-    past = [h for h in history if h.get("date") != today_str][:3]
+    today = datetime.now(CAMPUS_TZ).date()
+    previous = {(today - timedelta(days=offset)).isoformat() for offset in range(1, 4)}
+    past = [h for h in history if h.get("date") in previous]
     if len(past) < 3:
         return []
-    if not all(h.get("sleep", 0) < 7 for h in past):
+    if not all(h.get("sleep") is not None and h["sleep"] < 7 for h in past):
         return []
-    avg = sum(h.get("sleep", 0) for h in past) / 3
+    avg = sum(h["sleep"] for h in past) / 3
     return [ProactiveEvent(
         event_type="sleep_short",
         severity="medium",
@@ -151,7 +147,7 @@ def check_travel_packing() -> list[ProactiveEvent]:
         trip_date = datetime.strptime(travel["date"], "%Y-%m-%d").date()
     except (KeyError, ValueError):
         return []
-    days_left = (trip_date - datetime.now().date()).days
+    days_left = (trip_date - datetime.now(CAMPUS_TZ).date()).days
     if not 0 <= days_left <= 3:
         return []
     packing = travel.get("packing_list", [])
@@ -178,11 +174,12 @@ def check_travel_packing() -> list[ProactiveEvent]:
 # 规则注册表
 # ---------------------------------------------------------------------------
 
-ALL_RULES: list[Callable[[], list[ProactiveEvent]]] = [
-    check_budget_risk,
-    check_todo_due,
-    check_exam_near,
-    check_sleep_short,
-    check_exercise_missing,
-    check_travel_packing,
-]
+RULES_BY_EVENT_TYPE: dict[str, Callable[[], list[ProactiveEvent]]] = {
+    "budget_risk": check_budget_risk,
+    "todo_due": check_todo_due,
+    "exam_near": check_exam_near,
+    "sleep_short": check_sleep_short,
+    "exercise_missing": check_exercise_missing,
+    "travel_packing": check_travel_packing,
+}
+ALL_RULES = list(RULES_BY_EVENT_TYPE.values())
