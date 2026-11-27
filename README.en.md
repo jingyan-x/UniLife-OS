@@ -1,20 +1,41 @@
 # UniLife OS
 
-[简体中文](README.md) · [Run it locally](#run-it-locally) · [Usage guide (Chinese)](docs/使用指南.md)
+[简体中文](README.md) · [What you can do](#what-you-can-do) · [What we built in](#what-we-built-in) · [Run it locally](#run-it-locally)
+
+UniLife OS is our campus assistant for your own computer. Open it to find your class, check an exam date, log what you spent, or pick up a travel plan. For things that take a few steps, like checking an assignment before you submit it or getting your lab group together, you can start a task in chat and come back to it.
+
+![The UniLife OS workspace showing today's classes, to-dos, budget, wellness and Agent tasks](docs/screenshots/workspace-demo.webp)
+
+*The screenshot uses sample classes, to-dos, and balances.*
+
+## What you can do
+
+| Around campus | In UniLife |
+| --- | --- |
+| Classes and exams | Check daily and weekly timetables and upcoming exams. Import spreadsheets or calendars, use teaching-week patterns, and record one-off class changes. SUAT has a timetable sync option. |
+| Assignments and competitions | Read requirements from a screenshot, PDF, or pasted text. Check pages, filenames, missing ZIP entries, and possible names or student IDs. Turn the fixes into a draft to-do. |
+| Group meetings and campus travel | Suggest slots from your timetable, collect reply codes, and export a calendar event. Estimate how late you can set off for your next class. |
+| Money and budgets | Record and edit income and expenses, import or export CSV files, and set monthly or category caps. Enter bills and expected income to see how much you can spend until month-end. |
+| Training, meals, and wellness | Log workouts, time, and distance. Keep track of steps, sleep, water, and mood. Plan workouts around class and split a daily calorie target across meals. |
+| To-dos and reminders | Add to-dos with deadlines and check them off in the sidebar. View and dismiss reminders for upcoming work, budgets, and wellness. |
+| Trips | Organize itinerary stops and a packing list with places and costs. Check off items by hand or review them from a packing photo. |
+| AI chat and image tools | Use general chat to look up records and call tools. Set chat and vision models separately. Use photos to read receipts, import timetables, or estimate food calories. |
+
+| Finance on a phone | Training on a phone |
+| --- | --- |
+| <img src="docs/screenshots/ledger-demo.webp" width="300" alt="Mobile ledger showing income, expenses, net balance, and remaining budget"> | <img src="docs/screenshots/training-demo.webp" width="300" alt="Mobile training page showing sessions, duration, and distance"> |
+
+## What we built in
+
+### Recheck the files you just fixed
 
 > “The report can be two pages at most. What’s still missing from these files?”
 
-This check found two things. The PDF was a page too long, and the ZIP was missing its `README.md`. The original wording is right there in the report. Fix the files and pick up where you left off. If the assignment is due tonight, you can save those two fixes as a to-do.
+This check found two things. The PDF was a page too long and the ZIP was missing its `README.md`. Each finding sits beside the original wording, with a draft to-do waiting for you to confirm.
 
 ![A submission check flags an extra PDF page and a missing ZIP entry, with original rule excerpts and a draft to-do](docs/screenshots/submission-demo.webp)
 
 *The demo uses a three-page PDF and an incomplete ZIP. The model response is simulated locally. The file checks run in the app.*
-
-UniLife OS is a campus assistant that runs on your computer. Once you’ve imported your timetable, you can use it to find a meeting time, check whether a class change applies to you, or fit a workout in next week.
-
-## A few details we cared about
-
-### Recheck the files you just fixed
 
 You can add the requirements first and come back with the finished files later. The model extracts rules, and the local checker counts pages, checks filenames and ZIP contents, and looks for identifying information. Swap in a revised report with the same filename and UniLife checks that group of files again while reusing the supporting-material results. A to-do is shown as a draft first. Confirming twice returns the same saved item.
 
@@ -29,13 +50,6 @@ A notice might say Group B is moving to the lab next week. Check your group and 
 ### Plan around the records you already have
 
 The end-of-month estimate treats money you have, bills still due, and expected deposits separately. If the ledger changes, the estimate has to be refreshed before you confirm the budget. Workouts are checked against your timetable, and workout and meeting plans are checked for overlaps at draft and confirmation. Meal targets use the daily calorie total you enter.
-
-<details>
-<summary>See the full workspace</summary>
-
-![The UniLife OS demo home screen with classes, balances, reminders and the task picker](docs/screenshots/workspace-demo.webp)
-
-</details>
 
 ## How a task picks up where you left off
 
