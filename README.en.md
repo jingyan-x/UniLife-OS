@@ -16,7 +16,11 @@ Bring the notice and an estimate of how long you need to prepare. UniLife pulls 
 
 *The app calculated this plan from a sample notice and timetable.*
 
-Follow the official source in the Opportunity Calendar and UniLife can check for new announcements while the app is open. If a deadline moves up, run the plan again. It keeps the original block if there’s still enough time. If time is tight, you’ll see how much is available. Confirming the revision updates your existing to-dos.
+If a linked deadline moves up, run the plan again. It keeps the original block if it still fits and shows how much time you have if it doesn’t. Confirming the revision updates the to-dos you already saved.
+
+### Can I follow a competition before registration opens?
+
+Say you want to enter next year’s modeling contest and the organizers haven’t announced the dates. Follow their site in UniLife. With a model and search configured, the app checks for new notices while it’s open. It shows the source and the date it found or what changed. Confirm the date and export it to your calendar. You can also paste a notice from your school’s WeCom group to check it against an existing reminder.
 
 ### Check it before you submit
 
@@ -28,11 +32,27 @@ This check found two things. The PDF was a page too long and the ZIP was missing
 
 *The demo uses a three-page PDF and an incomplete ZIP. The model response is simulated locally. The file checks run in the app.*
 
-If you only revised the report, upload it again and pick up where you left off. UniLife recognizes the new file content even when the name stays the same and reuses the supporting-material results.
+The teacher’s instructions can come from a screenshot or PDF. For a blind review, you can also check a PDF for names or student IDs that might be visible. If you only revised the report, upload it again. UniLife recognizes the new file content even when the name stays the same and reuses the supporting-material results.
 
 ### When are all four of us free?
 
-Start with slots that fit your timetable and send your group an invitation code. Once the replies are in, see which slots work for everyone. Confirm one and download the calendar event. For a class change, check your group and the original class before updating that one occurrence.
+Start with slots that fit your timetable and send your group an invitation code. Everyone replies with their choices for those slots. You can see how many replies are still missing. If a time works for everyone, confirm it and download the calendar event.
+
+### Group B’s lab moved. Can I still make it?
+
+Paste the notice about this week’s lab moving to Friday. Check your group, the original class, and the new room before applying that one change. If you have an errand first, UniLife can estimate walking time from the size of the campus and work out when you need to leave, with time for the errand and a buffer. You can enter your own walking time if you know it.
+
+### Will 500 yuan get me to the end of the month?
+
+The electricity bill is due Thursday and you expect to get paid for your shift over the weekend. Give UniLife the dates and amounts. It works out what you can spend per day with and without that pay coming in. It also shows the first day you might come up short on a bill.
+
+### How do I fit three workouts into next week?
+
+Tell UniLife how you train and what equipment you have. It can draft sessions around your classes. If you enter your details, the app can estimate an adult maintenance calorie range on your computer. You pick the daily target, and UniLife works out the split across breakfast, lunch, and dinner. Review the workout and meal plan before saving it.
+
+| The ledger on a phone | Training on a phone |
+| --- | --- |
+| <img src="docs/screenshots/ledger-demo.webp" width="300" alt="Mobile ledger showing income, expenses, net balance, and remaining budget"> | <img src="docs/screenshots/training-demo.webp" width="300" alt="Mobile training page showing sessions, duration, and distance"> |
 
 ## What you can do
 
@@ -52,10 +72,6 @@ Start with slots that fit your timetable and send your group an invitation code.
 | To-dos and reminders | Add to-dos with deadlines and check them off in the sidebar. View and dismiss reminders for upcoming work, budgets, and wellness. |
 | Trips | Organize itinerary stops and a packing list with places and costs. Check off items by hand or review them from a packing photo. |
 | AI chat and image tools | Use general chat to look up records and call tools. Set chat and vision models separately. Use photos to read receipts, import timetables, or estimate food calories. |
-
-| Finance on a phone | Training on a phone |
-| --- | --- |
-| <img src="docs/screenshots/ledger-demo.webp" width="300" alt="Mobile ledger showing income, expenses, net balance, and remaining budget"> | <img src="docs/screenshots/training-demo.webp" width="300" alt="Mobile training page showing sessions, duration, and distance"> |
 
 ## Run it locally
 
