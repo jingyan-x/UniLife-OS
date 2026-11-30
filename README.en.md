@@ -1,6 +1,6 @@
 # UniLife OS
 
-[简体中文](README.md) · [See it in action](#see-it-in-action) · [What you can do](#what-you-can-do) · [Run it locally](#run-it-locally) · [Technical design](docs/agent-design.en.md)
+[简体中文](README.md) · [See it in action](#see-it-in-action) · [What you can do](#what-you-can-do) · [Agent architecture](#how-the-agent-works) · [Key algorithms](#a-few-algorithms-worth-a-look) · [Run it locally](#run-it-locally)
 
 > “The competition closes Friday, but my department needs the materials by Wednesday. Can I fit that in around my labs?”
 
@@ -36,7 +36,11 @@ The teacher’s instructions can come from a screenshot or PDF. For a blind revi
 
 ### When are all four of us free?
 
-Start with slots that fit your timetable and send your group an invitation code. Everyone replies with their choices for those slots. You can see how many replies are still missing. If a time works for everyone, confirm it and download the calendar event.
+Start with slots that fit your timetable and send your group an invitation code. A reply carries their choices and an ID for that poll, so everyone keeps their own timetable. You can see how many replies are still missing. If a time works for everyone, confirm it and download the calendar event.
+
+### Bring your own timetable
+
+At Shenzhen University of Advanced Technology, sign in to the school’s portal in the Chrome or Edge browser you already use, then sync from your timetable page. You can also import a CSV, spreadsheet, or calendar file. Teaching-week patterns and specific class dates carry over into meeting polls, workout plans, and opportunity planning. [Import and browser extension setup (Chinese)](docs/使用指南.md#导入课表)
 
 ### Group B’s lab moved. Can I still make it?
 
@@ -73,6 +77,37 @@ Tell UniLife how you train and what equipment you have. It can draft sessions ar
 | Trips | Organize itinerary stops and a packing list with places and costs. Check off items by hand or review them from a packing photo. |
 | AI chat and image tools | Use general chat to look up records and call tools. Set chat and vision models separately. Use photos to read receipts, import timetables, or estimate food calories. |
 
+## How the agent works
+
+Take “Can I fit this in?” The model reads the notice, asks about anything it still needs, and decides what to look up. The app finds a free slot and checks it against the latest records when you confirm.
+
+```mermaid
+flowchart TD
+    Input["Streamlit UI<br/>Chat, notices, files"] --> Context["Context for this turn<br/>Task data and recent chat"]
+    Store[("Local records, task state, and receipts")] --> Context
+    Context --> Harness["Agent harness<br/>Tool access, argument checks, and limits"]
+    Harness <-->|"Requests and results"| Model["Your choice of chat model<br/>OpenAI-compatible API"]
+    Harness <-->|"Execution and evidence"| Tools["Search, timetable queries<br/>Local calculations"]
+    Harness --> Preview["Preview with evidence<br/>Confirm, recheck, and save"]
+    Preview --> Store
+```
+
+### What goes into context
+
+- **Bring in what the current turn needs.** General chat uses instructions and recent messages. It fetches timetable or ledger data through tools when needed. A task can also include source references, a rule summary, or a draft waiting for you to confirm. The model can ask for a section of a notice by its source ID. [General chat](ui/chat.py#L99) · [Task context](agent/task_runtime.py#L24)
+- **Shorten older tool results first.** The app keeps recent, complete conversation turns when possible. The serialized messages in each model request have a 32,000-character limit. Older tool results shrink first. If the request is still too long, it falls back to the system instructions and the current turn. Calls and their results stay paired. One user turn can run up to five rounds and 16 tool calls. [Harness loop](agent/harness.py)
+- **Pick up a task later.** Sources, reports, and confirmed actions have their own saved records. You can switch pages and come back to confirm. In the submission checker, your finished files and the names or student IDs used for matching are checked locally. The model can read the requirements and check results. [Submission workflow](agent/submission_task.py)
+
+### A few algorithms worth a look
+
+| What it does | How it works |
+| --- | --- |
+| Find uninterrupted prep time | Sort classes, meetings, and workouts, add buffers, and sweep through the gaps. Keep the old slot if it still fits after a date change. After sorting, the sweep is linear in the number of occupied intervals and daily windows. [Scheduler](modules/opportunity_plan.py) · [300-calendar comparison test](tests/test_opportunity_plan.py) |
+| Recheck only what changed | Use SHA-256 fingerprints and the applicable rules to tell whether a group of files needs another check. It works even when the filename stays the same. The notice watcher uses content fingerprints to skip another model pass when it gets the same text. [File fingerprints](agent/submission_task.py#L87) · [Notice watcher](agent/opportunity_tools.py#L128) |
+| See which day the money runs short | Walk through dates, subtract bills, and add expected income. At each day, calculate the daily spending the balance can support. The tightest day sets the limit, and the same pass finds the first bill you could come up short on. [Cash-flow estimate](modules/finance.py#L170) |
+
+See the [agent and algorithm design notes](docs/agent-design.en.md) for implementation details and framework choices.
+
 ## Run it locally
 
 We recommend Python 3.12 in a virtual environment.
@@ -93,10 +128,6 @@ For sample data, set `APP_MODE=demo` in a `.env` file in the project root before
 - **Follow official notices.** Set `TAVILY_API_KEY` in `.env` and enable tracking under `机会日历 → 我的日历`. The open app checks the original page and related notices on the same site. You can follow an opportunity before dates are announced.
 
 UniLife is meant for one person running it locally. Records are saved on your computer. When an external model is used, it receives the data needed for that request.
-
-## How a task picks up where you left off
-
-Each task keeps its sources, latest result, and any action waiting for you to confirm. Switch tasks and bring the files back when you’re ready to check them again. The model reads the notice and chooses tools. The app checks files and time slots locally and saves changes on confirmation. The technical notes cover scheduling, receipts that tie a confirmation to the saved records, and frameworks worth borrowing from as the workflows grow. [Agent and algorithm design](docs/agent-design.en.md)
 
 ## Where this came from
 
