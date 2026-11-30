@@ -29,4 +29,8 @@ For one uninterrupted block, inspecting the available gaps is enough to decide f
 - **Use AgentRx’s approach to locating a failure.** A wrong result may start with a missed source, an incorrectly interpreted step, or a change between preview and confirmation. Check what each of those stages produced, then use actual to-do IDs to verify the write. When swapping models, track completion, model calls, and the resulting local state. [AgentRx paper](https://aclanthology.org/2026.findings-emnlp.598/) · [Harness-Bench verification protocol](https://arxiv.org/html/2605.27922v2)
 - **Consider CP-SAT when tasks start competing for resources.** Several preparation blocks with ordering, equipment, and advisor constraints make a concrete constraint-programming problem. Use interval variables, precedence, and exclusivity in OR-Tools, then compare solve time, feasibility, and the number of changes on real timetables. [OR-Tools scheduling example](https://developers.google.com/optimization/scheduling/job_shop)
 
-To run the local checks, use `python -m pytest tests/test_opportunity_plan.py tests/test_planning_tasks.py tests/test_opportunities.py`. See the [harness research](harness-research.md) and [task design](校园Agent任务编排设计.md) for additional sources and workflow details in Chinese.
+## Find your way around the code
+
+Start with [`app.py`](../app.py). The UI is in `ui/`, the agent and tools are in `agent/`, and the local calculations are in `modules/`. Run `python -m pytest` for the full suite. To check scheduling and the Opportunity Calendar, run `python -m pytest tests/test_opportunity_plan.py tests/test_planning_tasks.py tests/test_opportunities.py`.
+
+See the [interface design notes](设计系统.md), [harness research](harness-research.md), and [task design](校园Agent任务编排设计.md) for more detail in Chinese.

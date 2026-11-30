@@ -29,4 +29,8 @@
 - **借 AgentRx 的错误定位方法。** 一个坏结果可能是原文没搜到，可能是模型拿错了节点，也可能是确认时数据变了。先在回归中断言这些阶段各自的产物，用真实待办 ID 验证最终写入。换模型时，同时记录成功率、模型调用次数和修改后的本地状态。 [AgentRx 论文](https://aclanthology.org/2026.findings-emnlp.598/) · [Harness-Bench 验证协议](https://arxiv.org/html/2605.27922v2)
 - **多个任务再考虑 CP-SAT。** 一旦需要同时决定多个准备块的先后、共享设备和导师时段，就有了明确的约束求解问题。可以拿 OR-Tools 的区间变量、先后关系和互斥约束，用一组真实课表对比求解时间、可行率和改动次数。 [OR-Tools 调度示例](https://developers.google.com/optimization/scheduling/job_shop)
 
-本机验证可用 `python -m pytest tests/test_opportunity_plan.py tests/test_planning_tasks.py tests/test_opportunities.py`。更多来源和任务协议记录在 [Harness 调研](harness-research.md) 与 [任务编排](校园Agent任务编排设计.md)。
+## 看代码与运行测试
+
+从 [`app.py`](../app.py) 开始。页面代码在 `ui/`，Agent 和工具在 `agent/`，本地计算在 `modules/`。运行 `python -m pytest` 可以执行全量测试。只测机会日历和排程时，运行 `python -m pytest tests/test_opportunity_plan.py tests/test_planning_tasks.py tests/test_opportunities.py`。
+
+更多资料见 [界面设计](设计系统.md)、[Harness 调研](harness-research.md) 和 [任务编排](校园Agent任务编排设计.md)。

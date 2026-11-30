@@ -84,6 +84,6 @@ Each task keeps its sources, latest result, and any action waiting for you to co
 
 ## Where this came from
 
-UniLife began as our entry for the 2026 AI Agent Innovation Competition. The next thing we want to try is a shared submission checklist for a real course, reviewed by the teaching assistant. Students could run their own files against the same checklist and see what changed when the rules were revised. We’d like to count how many submissions get sent back during a trial. [Pilot notes (Chinese)](docs/校园Agent竞品与产品机会.md)
+We first built UniLife for the 2026 AI Agent Innovation Competition. We’d like to try it in one class. The TA checks the assignment requirements, and everyone uses the same checklist before they turn in their work. If the instructor changes the page limit, students can see what changed when they open the checklist.
 
-For the code, start with `app.py`. The UI is in `ui/`, agent tools in `agent/`, and local feature logic in `modules/`. Run `python -m pytest` for the regression suite. [Interface design notes (Chinese)](docs/设计系统.md)
+We’d like to see if that means fewer “please fix the file and submit it again” messages from the TA. [Pilot idea (Chinese)](docs/校园Agent竞品与产品机会.md)
