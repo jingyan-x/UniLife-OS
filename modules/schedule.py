@@ -1,5 +1,5 @@
 """Read the same personal timetable from the UI and Agent tools."""
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 import os
 import re
 
@@ -67,6 +67,22 @@ def courses_in_week(courses: list[dict], anchor: date) -> list[dict]:
     return out
 
 
-def get_today_schedule() -> list[dict]:
+def get_today_schedule(*, data: dict | None = None) -> list[dict]:
     today = campus_today()
-    return [row for row in get_schedule(today) if row["weekday"] == WEEKDAYS[today.weekday()]]
+    return courses_on(today, get_all_courses(data))
+
+
+def courses_on(day: date, courses: list[dict]) -> list[dict]:
+    return [row for row in courses_in_week(courses, day)
+            if row["weekday"] == WEEKDAYS[day.weekday()] and row.get("date", day.isoformat()) == day.isoformat()]
+
+
+def course_slots(day: date, courses: list[dict]):
+    for course in courses_on(day, courses):
+        try:
+            first, last = course["time"].split("-", 1)
+            start = datetime.combine(day, time.fromisoformat(first), CAMPUS_TZ)
+            end = datetime.combine(day, time.fromisoformat(last), CAMPUS_TZ)
+            yield course["course"], (start, end) if end > start else None
+        except (TypeError, ValueError):
+            yield course["course"], None

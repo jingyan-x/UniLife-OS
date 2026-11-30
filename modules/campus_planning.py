@@ -10,8 +10,8 @@ import json
 from math import ceil, isfinite, sqrt
 import re
 
-from modules.schedule import courses_in_week, get_all_courses
-from modules.schedule_import import CAMPUS_TZ, WEEKDAYS
+from modules.schedule import course_slots, get_all_courses
+from modules.schedule_import import CAMPUS_TZ
 
 AVAILABLE, MAYBE, BUSY = "可来", "待定", "不能来"
 VOTES = (AVAILABLE, MAYBE, BUSY)
@@ -120,20 +120,6 @@ def _decode(prefix: str, code: str) -> list:
     return data
 
 
-def _courses_on(day: date, courses: list[dict]):
-    weekday = WEEKDAYS[day.weekday()]
-    for course in courses_in_week(courses, day):
-        if course["weekday"] != weekday:
-            continue
-        try:
-            start_text, end_text = course["time"].split("-", 1)
-            start = datetime.combine(day, time.fromisoformat(start_text), CAMPUS_TZ)
-            end = datetime.combine(day, time.fromisoformat(end_text), CAMPUS_TZ)
-            yield course["course"], (start, end) if end > start else None
-        except (ValueError, TypeError):
-            yield course["course"], None
-
-
 def suggest_availability(poll: MeetingPoll) -> list[tuple[str, str]]:
     return slot_availability([(start, start + timedelta(minutes=poll.minutes)) for start in poll.starts])
 
@@ -180,7 +166,7 @@ def slot_availability(slots, courses=None) -> list[tuple[str, str]]:
         has_unknown = False
         for day in dict.fromkeys((start.date(), (end - timedelta(microseconds=1)).date())):
             if day not in calendars:
-                calendars[day] = list(_courses_on(day, courses))
+                calendars[day] = list(course_slots(day, courses))
             for title, span in calendars[day]:
                 if span is None:
                     has_unknown = True
@@ -201,7 +187,7 @@ def next_course(after: datetime) -> tuple[str, datetime] | None:
         return None
     for offset in range(8):
         day = after.date() + timedelta(days=offset)
-        candidates = [(title, span[0]) for title, span in _courses_on(day, courses)
+        candidates = [(title, span[0]) for title, span in course_slots(day, courses)
                       if span is not None and span[0] > after]
         if candidates:
             return min(candidates, key=lambda course: course[1])

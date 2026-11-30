@@ -238,7 +238,8 @@ def _render_todo_checkbox(todo: dict) -> None:
         for color, gray in _PRIORITY_GRAY.items():
             priority = priority.replace(color, gray)
         title = f"~~{title}~~"
-    render_saved_checkbox(f"{priority} {title}（{todo['deadline']}）", key=f"todo_{todo['id']}",
+    deadline = todo.get("deadline_at", todo["deadline"])
+    render_saved_checkbox(f"{priority} {title}（{deadline}）", key=f"todo_{todo['id']}",
                           checked=todo["done"], on_change=partial(_change_todo, todo["id"], todo["task"]))
 
 

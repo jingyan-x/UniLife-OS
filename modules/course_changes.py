@@ -3,7 +3,7 @@ from datetime import date, datetime, time, timedelta
 
 from modules.campus_planning import BUSY, SLOT_FORMAT, slot_availability
 from modules.persistence import allocate_course_ids
-from modules.schedule import courses_in_week, get_all_courses
+from modules.schedule import courses_on, get_all_courses
 from modules.schedule_import import CAMPUS_TZ, WEEKDAYS
 
 
@@ -17,15 +17,9 @@ def campus_time(text: str) -> datetime:
     return value.replace(tzinfo=CAMPUS_TZ)
 
 
-def _on_day(day, courses):
-    for row in courses_in_week(courses, day):
-        if row["weekday"] == WEEKDAYS[day.weekday()] and row.get("date", day.isoformat()) == day.isoformat():
-            yield row
-
-
 def find_occurrences(day: date, courses=None) -> list[dict]:
     rows = []
-    for row in _on_day(day, get_all_courses() if courses is None else courses):
+    for row in courses_on(day, get_all_courses() if courses is None else courses):
         rows.append({key: row[key] for key in ("id", "course", "time", "location")} | {"date": day.isoformat()})
     return rows
 
@@ -42,7 +36,7 @@ def preview_course_change(course_id: int, old_day: date, start: datetime, minute
     if end.date() != start.date():
         raise ValueError("单次课须在同一天内结束。")
     old = matches[0]
-    same_day = [row for row in _on_day(start.date(), courses)
+    same_day = [row for row in courses_on(start.date(), courses)
                 if not (row["id"] == course_id and start.date() == old_day)]
     state, reason = slot_availability([(start, end)], same_day)[0] if same_day else (None, "")
     new = {"date": start.date().isoformat(), "weekday": WEEKDAYS[start.weekday()],

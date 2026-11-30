@@ -101,8 +101,8 @@ def save_training_goals(days: int, minutes: int, steps: int) -> None:
         data.update(exercise_goal=days, exercise_minutes_goal=minutes or None, step_goal=steps)
 
 
-def get_health() -> dict:
-    data = load_user_data()
+def get_health(*, data: dict | None = None) -> dict:
+    data = load_user_data() if data is None else data
     today = _today()
     iso = today.isoformat()
     demo = os.getenv("APP_MODE", "").lower() == "demo"

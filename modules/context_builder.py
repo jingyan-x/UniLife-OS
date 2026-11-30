@@ -12,10 +12,11 @@ UniLife OS — Context Builder（R1 新增）
 from __future__ import annotations
 
 import re
+from modules.persistence import load_user_data
 from modules.schedule import campus_today
 
 
-def build_context_summary() -> dict:
+def build_context_summary(*, data: dict | None = None, alerts: list[dict] | None = None) -> dict:
     """
     构建对话上下文摘要，返回 6 个字符串字段，供 System Prompt 拼装：
       - schedule_summary：今日课程 + 近期考试
@@ -36,12 +37,13 @@ def build_context_summary() -> dict:
         get_alerts,
     )
 
-    finance = get_finance()
-    health = get_health()
-    todos = get_todos()
+    data = load_user_data() if data is None else data
+    finance = get_finance(data=data)
+    health = get_health(data=data)
+    todos = get_todos(data=data)
     exams = get_upcoming_exams()
-    travel = get_travel_plan()
-    alerts = get_alerts()
+    travel = get_travel_plan(data=data)
+    alerts = get_alerts(data=data) if alerts is None else alerts
 
     # ---- 财务摘要 ----
     finance_summary = (
@@ -64,10 +66,10 @@ def build_context_summary() -> dict:
         f"{'，其中 ' + str(len(urgent)) + ' 项紧急！' if urgent else '。'}"
     )
     for t in pending:
-        todo_summary += f"\n  - {t['priority']} {t['task']}（截止 {t['deadline']}）"
+        todo_summary += f"\n  - {t['priority']} {t['task']}（截止 {t.get('deadline_at', t['deadline'])}）"
 
     # ---- 课程 + 考试摘要 ----
-    today_courses = get_today_schedule()
+    today_courses = get_today_schedule(data=data)
     weekday_map = {0: "周一", 1: "周二", 2: "周三",
                    3: "周四", 4: "周五", 5: "周六", 6: "周日"}
     today_weekday = weekday_map[campus_today().weekday()]

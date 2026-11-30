@@ -6,18 +6,22 @@ from uuid import uuid4
 from agent.campus_task_tools import (
     ARRIVAL_TOOLS, GROUP_TOOLS, INT, NUMBER, TEXT, course_action, group_action, iso_day, meeting_details, poll_availability,
 )
+from agent.opportunity_plan_tools import OPPORTUNITY_PLAN_TOOLS, opportunity_plan_action
 from agent.task_runtime import new_task, require_current, run_dialogue, tool_schema
 from modules.campus_planning import BUSY, CAMPUSES, SLOT_FORMAT, WALK_SPANS, merge_poll_replies, read_invitation
 from modules.course_changes import apply_course_change, campus_time, find_occurrences
 from modules.finance import get_finance, money_cents, month_cash_plan
 from modules.fitness import get_health
 from modules.fitness_plan import adult_estimates, meal_targets, training_conflicts, validate_training
+from modules.opportunity_plan import commit_plan, preview_plan
+from modules.personal_timeline import planned_blocks
 from modules.persistence import edit_user_data, load_user_data
 from modules.public_requirements import search_public
 from modules.schedule import get_all_courses
 from modules.schedule_import import CAMPUS_TZ
 
 GROUP, COURSE, BUDGET, FITNESS = "约时间", "调课与赶路", "生活费预算", "健身与三餐"
+OPPORTUNITY = "接得下来吗"
 _CASH_ITEMS = {"type": "array", "items": {"type": "object", "properties": {"date": TEXT, "amount": NUMBER}}}
 _WORKOUTS = {"type": "array", "items": {"type": "object", "properties": {"start": TEXT, "sport": TEXT, "minutes": INT}}}
 _BUDGET_TOOLS = [
@@ -46,6 +50,12 @@ _WORKFLOWS = {
                              "缺必要参数时明确说明。无已确认每日目标请用户在表单录入。"
                              "优先草拟轻到中等强度训练及恢复日，遵守用户告诉你的限制。"
                              "无份量或食品营养标签时，只给三餐热量预算及可替换搭配，不给具体食物精确热量。"),
+    OPPORTUNITY: (OPPORTUNITY_PLAN_TOOLS,
+                  "用户要判断一件机会七天内能否接下。区别校内与主办方截止，找出影响本人且仍需办理的前置节点。"
+                  "只引用明确的原文，不猜日期、已完成状态或考试占用。如果考试或其他活动没有明确时刻，先问。"
+                  "同一事项重算须沿用已确认的步骤名称。若已关联最终截止，不要重复列这个节点。"
+                  "准备时长由用户在页面填入。只把明确给出的额外约束传给工具。"
+                  "本地工具返回可用时段或时间缺口。提醒用户核对未排时段的待办、审批依赖及个人行程。"),
 }
 PLANNING_MODES = tuple(_WORKFLOWS)
 _SEARCH = tool_schema("query_public_search", "按用户单独指定的公开主题查询，返回候选来源。")
@@ -66,7 +76,8 @@ def clear_planning_task(mode: str, expected: dict) -> None:
 def run_planning_task(mode: str, previous: dict, prompt: str, settings, *, profile=None, public_topic: str = "") -> dict:
     if not settings.api_key:
         raise ValueError("请先配置对话模型。")
-    task = load_planning_task(mode)
+    snapshot = load_user_data()
+    task = snapshot["planning_tasks"].get(mode, {})
     require_current(task, previous)
     task = task or new_task()
     now = datetime.now(CAMPUS_TZ).replace(second=0, microsecond=0)
@@ -79,6 +90,9 @@ def run_planning_task(mode: str, previous: dict, prompt: str, settings, *, profi
     if public_topic or task.get("public_sources"):
         tools.append(_READ_SOURCE)
     searched = False
+    if mode == OPPORTUNITY:
+        task.pop("pending", None)
+        task.pop("result", None)
     context = {"now": now.strftime(SLOT_FORMAT), "result": task.get("result"),
                "pending": _action_view(task.get("pending")), "saved": _action_view(task.get("saved"))}
     if public_topic or task.get("public_sources"):
@@ -90,9 +104,11 @@ def run_planning_task(mode: str, previous: dict, prompt: str, settings, *, profi
     if mode == FITNESS:
         context.update(adult_eligible=bool(profile.get("eligible")), estimates=adult_estimates(profile),
                        daily_target=profile.get("target") if profile.get("eligible") else None)
+    if mode == OPPORTUNITY:
+        context.update(minutes=profile.get("minutes"), linked=snapshot["opportunity_calendar"].get(profile.get("linked")))
 
     def stage(kind, details):
-        _check_plan_overlap(kind, details)
+        _check_plan_overlap(kind, details, snapshot)
         candidate = {"kind": kind, "data": details}
         known = next((action for action in (task.get("pending"), task.get("saved"))
                       if action and action["kind"] == kind and action["data"] == details), None)
@@ -118,8 +134,10 @@ def run_planning_task(mode: str, previous: dict, prompt: str, settings, *, profi
                 result = course_action(name, args, task, now, stage, prompt)
             elif mode == BUDGET:
                 result = _budget_action(name, args, task, now.date(), stage)
-            else:
+            elif mode == FITNESS:
                 result = _fitness_action(name, args, profile, now, stage)
+            else:
+                result = opportunity_plan_action(args, task, now, stage, prompt, profile, snapshot)
         except ValueError as exc:
             result = {"status": "needs_input", "detail": str(exc)}
         return json.dumps(result, ensure_ascii=False)
@@ -231,28 +249,30 @@ def record_group_replies(expected: dict, lines: list[str]) -> list[int]:
         return invalid
 
 
-def _check_plan_overlap(kind: str, details: dict, data: dict | None = None) -> None:
-    """A meeting and a training session cannot reserve the same personal time."""
+def _check_plan_overlap(kind: str, details: dict, data: dict) -> None:
+    """Confirmed personal blocks cannot reserve the same time."""
     if kind not in ("meeting", "fitness"):
         return
-    data = load_user_data() if data is None else data
-    if kind == "meeting":
-        meeting = details
-        training = data["fitness_plan"].get("training", [])
-    else:
-        saved = data["planning_tasks"].get(GROUP, {}).get("saved")
-        if not saved or saved["kind"] != "meeting":
-            return
-        meeting = saved["data"]
-        training = details["training"]
+    existing = planned_blocks(data, omit_kind=kind)
+    for row in [details] if kind == "meeting" else details["training"]:
+        start = campus_time(row["start"])
+        end = start + timedelta(minutes=row["minutes"])
+        if conflict := next((block for block in existing if start < block.end and block.start < end), None):
+            raise ValueError(f"{row['start']} 的安排与「{conflict.title}」重叠，请调整时间。")
 
-    start = campus_time(meeting["start"])
-    end = start + timedelta(minutes=meeting["minutes"])
-    for session in training:
-        session_start = campus_time(session["start"])
-        session_end = session_start + timedelta(minutes=session["minutes"])
-        if start < session_end and session_start < end:
-            raise ValueError(f"{meeting['start']} 的会面与 {session['start']} 的训练重叠，请调整时间。")
+
+def refresh_opportunity_plan(expected: dict) -> None:
+    with edit_user_data() as data:
+        task = data["planning_tasks"].get(OPPORTUNITY, {})
+        require_current(task, expected)
+        saved = task["saved"]
+        now = datetime.now(CAMPUS_TZ).replace(second=0, microsecond=0)
+        plan = preview_plan(data, saved["data"]["spec"], now, saved=saved)
+        task["result"] = plan
+        task.pop("pending", None)
+        if plan["start"] and any(plan[key] != saved["data"][key] for key in ("start", "end", "steps")):
+            task["pending"] = {"kind": "opportunity", "data": plan, "token": uuid4().hex}
+        task["revision"] += 1
 
 
 def confirm_planning_task(mode: str, expected: dict, *, fitness_target=None) -> dict:
@@ -302,6 +322,8 @@ def confirm_planning_task(mode: str, expected: dict, *, fitness_target=None) -> 
             if validate_training(sessions, now, get_all_courses(data)) != details["training"]:
                 raise ValueError("课表已更新，请重新核对训练时间。")
             data["fitness_plan"] = details
+        elif kind == "opportunity":
+            receipt = commit_plan(data, details, now, saved)
         saved = {**pending, "receipt": receipt}
         task["saved"] = saved
         task.pop("pending")

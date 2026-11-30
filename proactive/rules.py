@@ -1,7 +1,7 @@
 """
 UniLife OS — 主动关怀规则库（R3 新增）
 
-6 条规则，每条一个 check_* 函数，返回 list[ProactiveEvent]（空 list 表示无事件）。
+每条规则对应一个 check_* 函数，返回 list[ProactiveEvent]（空 list 表示无事件）。
 
 - check_budget_risk:       预算使用超过 80%
 - check_todo_due:          未完成待办 24h 内到期（每条一个事件）
@@ -9,6 +9,7 @@ UniLife OS — 主动关怀规则库（R3 新增）
 - check_sleep_short:       连续 3 天睡眠 < 7h
 - check_exercise_missing:  连续 3 天未达到日运动目标
 - check_travel_packing:    旅行 ≤ 3 天但必带清单未勾选
+- check_opportunity_near:  个人机会日历有今天或明天的节点
 
 规则尽量独立、纯读：只查 mock_data / persistence，不写回。产出事件由 engine 负责去重和
 写入。所有规则异常由 engine 吞掉，不会炸主流程。
@@ -26,10 +27,10 @@ from proactive.events import ProactiveEvent
 # 规则
 # ---------------------------------------------------------------------------
 
-def check_budget_risk() -> list[ProactiveEvent]:
+def check_budget_risk(*, data=None) -> list[ProactiveEvent]:
     """预算使用率 > 80% → 高严重度事件。dedupe_key 按年月。"""
     from modules.mock_data import get_finance  # 延迟导入避免循环
-    finance = get_finance()
+    finance = get_finance(data=data)
     usage = finance.get("budget_usage_pct", 0)
     if usage <= 80:
         return []
@@ -45,13 +46,13 @@ def check_budget_risk() -> list[ProactiveEvent]:
     )]
 
 
-def check_todo_due() -> list[ProactiveEvent]:
+def check_todo_due(*, data=None) -> list[ProactiveEvent]:
     """未完成待办中，deadline 在今天~明天之间的每条产生一个事件。"""
     from modules.mock_data import get_todos
     today = datetime.now(CAMPUS_TZ).date()
     horizon = today + timedelta(days=1)  # 24h 窗口（今天 + 明天）
     events = []
-    for t in get_todos():
+    for t in get_todos(data=data):
         if t.get("done"):
             continue
         try:
@@ -73,7 +74,7 @@ def check_todo_due() -> list[ProactiveEvent]:
     return events
 
 
-def check_exam_near() -> list[ProactiveEvent]:
+def check_exam_near(*, data=None) -> list[ProactiveEvent]:
     """未来 7 天内考试每场一个事件。"""
     from modules.mock_data import get_upcoming_exams
     events = []
@@ -95,10 +96,10 @@ def check_exam_near() -> list[ProactiveEvent]:
     return events
 
 
-def check_sleep_short() -> list[ProactiveEvent]:
+def check_sleep_short(*, data=None) -> list[ProactiveEvent]:
     """连续 3 天睡眠 < 7h（看 history 最近 3 天，不含今日）。"""
     from modules.mock_data import get_health
-    history = get_health().get("history", [])
+    history = get_health(data=data).get("history", [])
     # 过滤掉今日，取最近 3 天历史
     today = datetime.now(CAMPUS_TZ).date()
     previous = {(today - timedelta(days=offset)).isoformat() for offset in range(1, 4)}
@@ -118,10 +119,10 @@ def check_sleep_short() -> list[ProactiveEvent]:
     )]
 
 
-def check_exercise_missing() -> list[ProactiveEvent]:
+def check_exercise_missing(*, data=None) -> list[ProactiveEvent]:
     """连续 3 天未达到日运动目标（按每日步数目标判断，包含今日）。"""
     from modules.mock_data import get_health
-    health = get_health()
+    health = get_health(data=data)
     miss_streak = health.get("exercise_target_miss_streak", 0)
     if miss_streak < 3:
         return []
@@ -136,11 +137,11 @@ def check_exercise_missing() -> list[ProactiveEvent]:
     )]
 
 
-def check_travel_packing() -> list[ProactiveEvent]:
+def check_travel_packing(*, data=None) -> list[ProactiveEvent]:
     """旅行 ≤ 3 天且必带清单未全部勾选。"""
     from modules.mock_data import get_travel_plan
     from modules.persistence import get_packing_checked
-    travel = get_travel_plan()
+    travel = get_travel_plan(data=data)
     if not travel:
         return []
     try:
@@ -151,7 +152,7 @@ def check_travel_packing() -> list[ProactiveEvent]:
     if not 0 <= days_left <= 3:
         return []
     packing = travel.get("packing_list", [])
-    checked = set(get_packing_checked())
+    checked = set(get_packing_checked() if data is None else data["packing_checked"])
     unchecked = [p for p in packing if p not in checked]
     if not unchecked:
         return []
@@ -170,16 +171,45 @@ def check_travel_packing() -> list[ProactiveEvent]:
     )]
 
 
+def check_opportunity_near(*, data=None) -> list[ProactiveEvent]:
+    from modules.opportunities import days_until, saved_reminders, time_label
+
+    now = datetime.now(CAMPUS_TZ)
+    events = []
+    for item in saved_reminders(data=data):
+        if review := item.get("review"):
+            published = item["when"] is None and review["status"] == "changed"
+            event = ProactiveEvent(
+                event_type="opportunity_near", severity="medium" if published else "high",
+                title="关注事项公布日期" if published else "机会日历发现变更",
+                reason=f"{item['title']} 有新日期，等待你核对。" if published else f"{item['title']} 的公开通知有变更，等待你核对。",
+                suggested_action="打开「机会日历 → 我的日历」确认原文。",
+                dedupe_key=f"opportunity_review:{item['uid']}:{item.get('sequence', 0)}:{review['status']}:{review['when']}",
+            )
+        elif (remaining := days_until(item, now)) is not None and 0 <= remaining <= 1:
+            event = ProactiveEvent(
+                event_type="opportunity_near", severity="medium", title="机会日历有临近提醒",
+                reason=f"{item['title']} · {time_label(item)}",
+                suggested_action="打开「机会日历 → 我的日历」查看来源。",
+                dedupe_key=f"opportunity_near:{item.get('sequence', 0)}:{item['uid']}",
+            )
+        else:
+            continue
+        events.append(event)
+    return events
+
+
 # ---------------------------------------------------------------------------
 # 规则注册表
 # ---------------------------------------------------------------------------
 
-RULES_BY_EVENT_TYPE: dict[str, Callable[[], list[ProactiveEvent]]] = {
+RULES_BY_EVENT_TYPE: dict[str, Callable[..., list[ProactiveEvent]]] = {
     "budget_risk": check_budget_risk,
     "todo_due": check_todo_due,
     "exam_near": check_exam_near,
     "sleep_short": check_sleep_short,
     "exercise_missing": check_exercise_missing,
     "travel_packing": check_travel_packing,
+    "opportunity_near": check_opportunity_near,
 }
 ALL_RULES = list(RULES_BY_EVENT_TYPE.values())

@@ -7,11 +7,14 @@ import streamlit as st
 
 from agent.campus_task_tools import group_status
 from agent.planning_tasks import (
-    BUDGET, COURSE, FITNESS, GROUP, clear_planning_task, confirm_planning_task,
-    load_planning_task, record_group_replies, run_planning_task,
+    BUDGET, COURSE, FITNESS, GROUP, OPPORTUNITY, clear_planning_task, confirm_planning_task,
+    load_planning_task, record_group_replies, refresh_opportunity_plan, run_planning_task,
 )
 from modules.course_changes import campus_time
 from modules.fitness_plan import ACTIVITY_LEVELS, adult_estimates
+from modules.opportunities import time_label
+from modules.opportunity_plan import linked_step
+from modules.persistence import load_user_data
 from ui.model_settings import active_chat_settings
 
 _PROMPTS = {
@@ -19,9 +22,10 @@ _PROMPTS = {
     COURSE: "粘贴调课通知，或问：在光明主校区办完事还来得及上课吗？",
     BUDGET: "例如：现在可用 500 元，帮我算到月底还能花多少",
     FITNESS: "例如：下周有三次空档，想开始力量训练，给我排训练和三餐",
+    OPPORTUNITY: "粘贴一条报名或申请通知，告诉我你的目标和已有安排",
 }
 _ACTIONS = {"invitation": "确认生成邀约", "meeting": "确认会面时间", "course": "确认更新这一次课",
-            "budget": "确认更新月预算", "fitness": "确认保存训练与三餐"}
+            "budget": "确认更新月预算", "fitness": "确认保存训练与三餐", "opportunity": "确认保存准备时段和待办"}
 _FITNESS_WIDGETS = ("plan-eligible", "plan-age", "plan-height", "plan-weight", "plan-sex", "plan-waist",
                     "plan-fat", "plan-activity", "plan-target")
 
@@ -29,8 +33,10 @@ _FITNESS_WIDGETS = ("plan-eligible", "plan-age", "plan-height", "plan-weight", "
 def render_planning_task(mode: str) -> None:
     task = load_planning_task(mode)
     profile = _fitness_profile() if mode == FITNESS else {}
+    if mode == OPPORTUNITY:
+        profile = _opportunity_inputs(task)
     public_topic = ""
-    if mode in (COURSE, FITNESS) and os.getenv("TAVILY_API_KEY", "").strip():
+    if mode in (COURSE, FITNESS, OPPORTUNITY) and os.getenv("TAVILY_API_KEY", "").strip():
         public_topic = st.text_input("允许搜索的公开主题（选填）", max_chars=180, key=f"public-topic-{mode}",
                                      help="只填写公开关键词。这是发给搜索服务的唯一用户输入。")
     if task.get("public_sources"):
@@ -47,12 +53,18 @@ def render_planning_task(mode: str) -> None:
             _render_arrival(result)
         elif mode == BUDGET:
             _render_cash(result)
+        elif mode == OPPORTUNITY and not result["start"]:
+            st.warning(f"在「{result['first_step']}」前找不到足够长的连续时段。最长可用 {result['longest']} 分钟。")
+            _render_opportunity_limits(result)
     if saved := task.get("saved"):
         _render_action(saved, saved=True)
     if pending := task.get("pending"):
         _render_action(pending, saved=False)
         disabled = (mode == FITNESS and
                     (not profile.get("eligible") or profile.get("target") != pending["data"]["target"]))
+        if mode == OPPORTUNITY:
+            spec = pending["data"]["spec"]
+            disabled = any(profile[key] != spec[key] for key in ("minutes", "linked"))
         if st.button(_ACTIONS[pending["kind"]], type="primary", disabled=disabled, key=f"apply-{mode}"):
             try:
                 confirm_planning_task(mode, task, fitness_target=profile.get("target"))
@@ -79,6 +91,39 @@ def render_planning_task(mode: str) -> None:
             st.error(str(exc))
         else:
             st.rerun()
+
+
+def _opportunity_inputs(task: dict) -> dict:
+    spec = (task.get("pending") or task.get("saved") or {}).get("data", {}).get("spec", {})
+    data = load_user_data()
+    rows = {uid: row for uid, row in data["opportunity_calendar"].items() if row["when"]}
+    choices = ["", *rows]
+    selected = spec.get("linked", "")
+    left, right = st.columns(2)
+    minutes = left.number_input("连续准备时长（分钟）", 15, 360, value=spec.get("minutes"), step=5,
+                                key="opportunity-plan-minutes")
+    linked = right.selectbox("已收藏的最终截止（选填）", choices,
+                             index=choices.index(selected) if selected in rows else 0,
+                             format_func=lambda uid: f"{rows[uid]['title']} · {time_label(rows[uid])}" if uid else "从通知中提取",
+                             key="opportunity-plan-linked")
+    st.caption("试算当天起七天，使用 08:00–22:00 的空档，与已知占用留出 10 分钟。考试或私人安排请补充具体时段。")
+    if (saved := task.get("saved")) and (uid := saved["data"]["spec"]["linked"]):
+        try:
+            current = linked_step(data, uid)
+        except ValueError as exc:
+            st.warning(str(exc))
+        else:
+            previous = saved["data"]["steps"][-1]
+            if current != previous:
+                st.warning(f"关联截止已有变更 · {previous['due']} → {current['due']}")
+                if st.button("按新公告重新试算", key="refresh-opportunity-plan"):
+                    try:
+                        refresh_opportunity_plan(task)
+                    except ValueError as exc:
+                        st.error(str(exc))
+                    else:
+                        st.rerun()
+    return {"minutes": minutes, "linked": linked}
 
 
 def _render_invitation(task: dict) -> None:
@@ -205,6 +250,42 @@ def _render_action(action: dict, *, saved: bool) -> None:
             st.caption("含预计收入的情景" if data["include_expected"] else "保守情景")
         elif kind == "fitness":
             render_fitness_plan(data)
+        elif kind == "opportunity":
+            _render_opportunity_action(action, saved)
+
+
+def _render_opportunity_limits(plan: dict) -> None:
+    if not plan["has_schedule"]:
+        st.warning("尚未导入课表，请核对个人空档。")
+    if plan["unknown_days"]:
+        st.caption("这些日期有时刻待确认的课程，已避开 · " + "、".join(plan["unknown_days"]))
+    if plan["due"]:
+        with st.expander("本周已有截止，请核对剩余工作量"):
+            for row in plan["due"]:
+                st.text(f"{row['title']} · {row['date']}")
+
+
+def _render_opportunity_action(action: dict, saved: bool) -> None:
+    plan, token = action["data"], action["token"]
+    st.text(f"{plan['spec']['title']} · 准备与材料检查 {plan['start']} 至 {plan['end']}")
+    for index, step in enumerate(plan["steps"]):
+        st.text(f"{step['title']} · {step['due']}")
+        if step["evidence"]:
+            st.caption(step["evidence"])
+        if step["source"]:
+            st.link_button("核对原文", step["source"], key=f"plan-source-{token}-{saved}-{index}")
+    if any(len(step["due"]) == 10 for step in plan["steps"]):
+        st.caption("公告只给日期的节点按前一日完成来试算。")
+    if saved:
+        event = {"token": f"opportunity-prep-{action['receipt']['prep']}",
+                 "data": {"title": f"准备并检查材料 · {plan['spec']['title']}", "start": plan["start"],
+                          "minutes": plan["spec"]["minutes"]}}
+        st.download_button("下载准备时段", _calendar_event(event), "unilife-preparation.ics", "text/calendar",
+                           key=f"download-{token}")
+        st.button("打开提交前检查", key=f"preflight-{token}", on_click=st.session_state.update,
+                  args=({"agent_workspace_mode": "提交前检查"},))
+    else:
+        _render_opportunity_limits(plan)
 
 
 def _calendar_event(action: dict) -> bytes:

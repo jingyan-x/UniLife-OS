@@ -13,7 +13,7 @@ from __future__ import annotations
 import sys
 from datetime import datetime, timedelta
 
-from modules.persistence import merge_proactive_scan
+from modules.persistence import load_user_data, merge_proactive_scan
 from proactive import events as ev_module
 from proactive.events import ProactiveEvent
 from proactive.rules import ALL_RULES
@@ -22,19 +22,33 @@ from proactive.rules import ALL_RULES
 DEDUPE_WINDOW_HOURS = 12
 
 
-def scan_and_persist() -> list[ProactiveEvent]:
-    """跑所有规则，对未在 12h 内发过的事件 upsert 并返回新事件列表。"""
-    now = datetime.now()
+def _candidates(data: dict) -> list[ProactiveEvent]:
     candidates = []
     for rule_fn in ALL_RULES:
         try:
-            produced = rule_fn() or []
+            produced = rule_fn(data=data) or []
         except Exception as e:  # pragma: no cover — 规则 bug 不影响主流程
             print(f"[proactive] rule {rule_fn.__name__} failed: {e}", file=sys.stderr)
             continue
-        candidates.extend(event.to_dict() for event in produced if isinstance(event, ProactiveEvent))
-    fresh = merge_proactive_scan(candidates, now, timedelta(hours=DEDUPE_WINDOW_HOURS))
+        candidates.extend(event for event in produced if isinstance(event, ProactiveEvent))
+    return candidates
+
+
+def scan_and_persist() -> list[ProactiveEvent]:
+    """跑所有规则，对未在 12h 内发过的事件 upsert 并返回新事件列表。"""
+    now = datetime.now()
+    candidates = _candidates(load_user_data())
+    fresh = merge_proactive_scan([event.to_dict() for event in candidates], now, timedelta(hours=DEDUPE_WINDOW_HOURS))
     return [ev_module.from_dict(row) for row in fresh]
+
+
+def unread_for_snapshot(data: dict, *, limit: int) -> list[ProactiveEvent]:
+    read = set(data["proactive_read_keys"])
+    timestamps = {row["dedupe_key"]: row.get("created_at") or "" for row in data["proactive_events"]
+                  if isinstance(row, dict) and row.get("dedupe_key")}
+    unread = [event for event in _candidates(data) if event.dedupe_key not in read]
+    unread.sort(key=lambda event: timestamps.get(event.dedupe_key, event.created_at), reverse=True)
+    return unread[:limit]
 
 
 def list_unread(limit: int | None = None) -> list[ProactiveEvent]:

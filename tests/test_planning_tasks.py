@@ -10,14 +10,17 @@ import pytest
 from streamlit.testing.v1 import AppTest
 
 from agent.planning_tasks import (
-    BUDGET, COURSE, FITNESS, GROUP, confirm_planning_task, load_planning_task, record_group_replies, run_planning_task,
+    BUDGET, COURSE, FITNESS, GROUP, OPPORTUNITY, confirm_planning_task, load_planning_task, record_group_replies,
+    run_planning_task,
 )
 from agent.provider import ModelSettings
 from modules import public_requirements
 from modules.campus_planning import AVAILABLE, CAMPUSES, SLOT_FORMAT, read_invitation
 from modules.finance import get_finance, save_transaction
 from modules.fitness import get_health
-from modules.persistence import import_courses
+from modules.fitness_plan import meal_targets, validate_training
+from modules.opportunities import reminder, save_reminders
+from modules.persistence import edit_user_data, import_courses, load_user_data
 from modules.schedule import get_schedule
 from modules.schedule_import import CAMPUS_TZ, WEEKDAYS
 
@@ -79,6 +82,60 @@ def course(day, name, period, location="A101", *, recurring=False):
 
 def tool_results(requests):
     return [json.loads(msg["content"]) for req in requests for msg in req["messages"] if msg["role"] == "tool"]
+
+
+def test_opportunity_confirmation_keeps_other_blocks_and_reschedules_linked_deadline(tmp_data_file, model):
+    replies, _ = model
+    day = future_day(1)
+    today = day - timedelta(days=1)
+    import_courses([course(day, "物理实验", "08:00-09:00")], source="test")
+    event = reminder("最终网报截止", "赛事", f"{day}T18:00+08:00", "https://example.edu.cn/notice")
+    save_reminders([event])
+    with edit_user_data() as data:
+        data["planning_tasks"][GROUP] = {"saved": {"kind": "meeting", "data": {
+            "title": "组会", "start": f"{day} 09:00", "minutes": 60,
+        }}}
+        training = validate_training([{"start": f"{day} 10:00", "minutes": 30, "sport": "运动"}],
+                                     datetime.now(CAMPUS_TZ))
+        data["fitness_plan"] = {"target": 1800, "meals": meal_targets(1800, [30, 40, 30]), "training": training}
+    text = f"学院材料审核截止为 {day} 12:00。"
+    replies.extend([[call("draft_opportunity_plan", title="竞赛报名", steps=[{
+        "title": "学院审核", "due": f"{day} 12:00", "source": 0, "evidence": text,
+    }], busy=[{"title": "其他安排", "start": f"{today} 00:00", "end": f"{day} 08:00"}])],
+        "可以先准备材料，按时参加学院审核。"])
+    app = open_task(OPPORTUNITY)
+    app.number_input(key="opportunity-plan-minutes").set_value(60)
+    app.selectbox(key="opportunity-plan-linked").set_value(event["uid"]).run()
+    chat(app, OPPORTUNITY, text)
+    draft = load_planning_task(OPPORTUNITY)
+    assert draft["pending"]["data"]["start"] == f"{day} 10:40"
+    assert load_user_data()["extra_todos"] == []
+    click(app, "确认保存准备时段和待办")
+    saved = load_planning_task(OPPORTUNITY)["saved"]
+    assert len(load_user_data()["extra_todos"]) == 3
+    assert confirm_planning_task(OPPORTUNITY, draft) == saved
+
+    with edit_user_data() as data:
+        data["opportunity_calendar"][event["uid"]]["when"] = f"{day}T11:50:00+08:00"
+    app.run()
+    click(app, "按新公告重新试算")
+    updated = load_planning_task(OPPORTUNITY)["pending"]["data"]
+    assert updated["start"] == saved["data"]["start"]
+    click(app, "确认保存准备时段和待办")
+    data = load_user_data()
+    assert load_planning_task(OPPORTUNITY)["saved"]["receipt"] == saved["receipt"]
+    assert len(data["extra_todos"]) == 3
+    assert any(row.get("deadline_at") == f"{day} 11:50" for row in data["extra_todos"])
+
+    with edit_user_data() as data:
+        data["opportunity_calendar"][event["uid"]]["when"] = f"{day}T10:45:00+08:00"
+    app.run()
+    click(app, "按新公告重新试算")
+    blocked = load_planning_task(OPPORTUNITY)
+    assert not blocked["result"]["start"] and "pending" not in blocked
+    assert len(load_user_data()["extra_todos"]) == 3
+    click(app, "打开提交前检查")
+    assert app.segmented_control(key="agent_workspace_mode").value == "提交前检查"
 
 
 def test_group_waits_for_every_reply_and_confirms_export(tmp_data_file, model):

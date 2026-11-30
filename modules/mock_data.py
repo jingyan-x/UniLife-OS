@@ -15,9 +15,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 
 from modules.persistence import (
-    get_todo_overrides, get_extra_todos,
-    get_travel_overrides, get_extra_itinerary,
-    get_deleted_itinerary_idxs, get_itinerary_updates,
+    get_extra_todos, load_user_data,
 )
 from modules.seed_data import (
     build_todos_seed,
@@ -31,17 +29,18 @@ from modules.fitness import get_health  # re-export
 from modules.schedule import get_schedule, get_today_schedule  # re-export
 
 
-def get_todos() -> list[dict]:
+def get_todos(*, data: dict | None = None) -> list[dict]:
     """待办列表 = seed 7 条 + 用户新增 - 7 天前过期项，合并完成状态覆盖。"""
+    data = load_user_data() if data is None else data
     todos = build_todos_seed(datetime.now().date())
 
-    overrides = get_todo_overrides()
+    overrides = data["todos"]
     for t in todos:
         tid = str(t["id"])
         if tid in overrides:
             t["done"] = overrides[tid]
 
-    extra = get_extra_todos()
+    extra = [dict(row) for row in get_extra_todos(data)]
     for t in extra:
         tid = str(t["id"])
         if tid in overrides:
@@ -67,9 +66,10 @@ def get_upcoming_exams() -> list[dict]:
     return exams
 
 
-def get_travel_plan() -> dict | None:
+def get_travel_plan(*, data: dict | None = None) -> dict | None:
     """旅行计划 = seed + persistence overrides。返回 None 表示计划被删除。"""
-    overrides = get_travel_overrides()
+    data = load_user_data() if data is None else data
+    overrides = data["travel_overrides"]
     if overrides.get("deleted"):
         return None
 
@@ -88,8 +88,8 @@ def get_travel_plan() -> dict | None:
             if c.strip()
         ]
 
-    deleted_idxs = get_deleted_itinerary_idxs()
-    updates = get_itinerary_updates()
+    deleted_idxs = set(data["deleted_itinerary_idxs"])
+    updates = data["itinerary_updates"]
     itinerary = []
     for i, stop in enumerate(base_itinerary):
         if i in deleted_idxs:
@@ -101,7 +101,7 @@ def get_travel_plan() -> dict | None:
                 stop[k] = v
         itinerary.append(stop)
 
-    itinerary.extend(get_extra_itinerary())
+    itinerary.extend(data["extra_itinerary"])
     total_cost = sum(s.get("cost", 0) for s in itinerary)
 
     base["itinerary"] = itinerary
@@ -109,7 +109,7 @@ def get_travel_plan() -> dict | None:
     return base
 
 
-def get_alerts() -> list[dict]:
+def get_alerts(*, data: dict | None = None) -> list[dict]:
     """
     主动关怀提醒（R3 起由 proactive 引擎产出）。
 
@@ -124,8 +124,11 @@ def get_alerts() -> list[dict]:
     LLM 前剥离标签。
     """
     from proactive import engine  # 延迟导入避免循环依赖
-    engine.scan_safely()
-    events = engine.list_unread(limit=5)
+    if data is None:
+        engine.scan_safely()
+        events = engine.list_unread(limit=5)
+    else:
+        events = engine.unread_for_snapshot(data, limit=5)
 
     icon_by_type = {
         "budget_risk": "💰",

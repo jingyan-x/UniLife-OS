@@ -7,6 +7,7 @@ from datetime import datetime
 import streamlit as st
 
 from ui.model_settings import active_chat_settings
+from modules.persistence import load_user_data
 from modules.schedule_import import CAMPUS_TZ, WEEKDAYS
 from modules.mock_data import (
     build_context_summary,
@@ -262,8 +263,9 @@ def render_alerts() -> None:
 
 
 def generate_welcome() -> str:
-    context = build_context_summary()
-    alerts = get_alerts()
+    data = load_user_data()
+    alerts = get_alerts(data=data)
+    context = build_context_summary(data=data, alerts=alerts)
 
     lines = [
         "欢迎回来，我是 **UniLife**，你的校园生活助手。\n",

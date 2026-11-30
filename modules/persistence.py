@@ -37,6 +37,8 @@ _DEFAULT_DATA = {
     "chat_revision": "",
     "submission_task": {},
     "planning_tasks": {},
+    "opportunity_calendar": {},
+    "opportunity_topics": [],
     "course_skips": {},
     "packing_checked": [],     # 旅行必带清单已勾选项
     "extra_todos": [],         # 用户通过 Agent 新增的待办事项
@@ -381,11 +383,11 @@ def append_todo(data: dict, task: str, deadline: str, priority: str, category: s
     return todo
 
 
-def get_extra_todos() -> list[dict]:
+def get_extra_todos(data: dict | None = None) -> list[dict]:
     """List recent to-dos while retaining the stored history."""
     cutoff = datetime.now(CAMPUS_TZ).date() - timedelta(days=7)
     filtered = []
-    for t in load_user_data()["extra_todos"]:
+    for t in (load_user_data() if data is None else data)["extra_todos"]:
         try:
             deadline = datetime.strptime(t["deadline"], "%Y-%m-%d").date()
         except (KeyError, TypeError, ValueError):

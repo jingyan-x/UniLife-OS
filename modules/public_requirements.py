@@ -12,18 +12,29 @@ def search_public_requirements(topic: str) -> list[dict[str, str]]:
     return search_public(topic, suffix=" 提交要求")
 
 
-def search_public(topic: str, *, suffix: str = "") -> list[dict[str, str]]:
+def search_public(topic: str, *, suffix: str = "", domain: str = "") -> list[dict[str, str]]:
+    if not 1 <= len(topic) <= 180:
+        raise ValueError("公开搜索主题须为 1–180 字。")
+    return _public_sources("search", {
+        "query": topic + suffix, "max_results": 3, "search_depth": "basic", "include_raw_content": "text",
+        **({"include_domains": [domain]} if domain else {}),
+    })
+
+
+def read_public_notice(url: str) -> dict[str, str]:
+    sources = _public_sources("extract", {"urls": [url], "format": "text"})
+    if not sources:
+        raise ValueError("暂时无法读取这个公开网页，请打开原文或导入新通知。")
+    return sources[0]
+
+
+def _public_sources(endpoint: str, payload: dict) -> list[dict[str, str]]:
     key = os.getenv("TAVILY_API_KEY", "").strip()
     if not key:
         raise ValueError("公开搜索尚未配置 Tavily，可以继续使用用户提供的材料。")
-    if not 1 <= len(topic) <= 180:
-        raise ValueError("公开搜索主题须为 1–180 字。")
     request = Request(
-        "https://api.tavily.com/search",
-        data=json.dumps({
-            "query": topic + suffix, "max_results": 3, "search_depth": "basic",
-            "include_raw_content": "text",
-        }).encode(),
+        f"https://api.tavily.com/{endpoint}",
+        data=json.dumps(payload).encode(),
         headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
     )
     try:
@@ -36,7 +47,7 @@ def search_public(topic: str, *, suffix: str = "") -> list[dict[str, str]]:
         if not isinstance(results, list):
             raise ValueError("Invalid search results")
     except (URLError, OSError, ValueError, KeyError, TypeError) as exc:
-        raise ValueError("公开搜索暂不可用，可以继续使用已提供的材料。") from exc
+        raise ValueError("公开资料服务暂不可用，可以继续使用已提供的材料。") from exc
 
     sources = []
     for item in results[:3]:
