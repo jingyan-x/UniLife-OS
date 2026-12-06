@@ -1,5 +1,6 @@
 """Run from the repository root with the backend browser extra and npm ci installed."""
 
+import asyncio
 import json
 import os
 import shutil
@@ -92,11 +93,16 @@ def reply(messages, info):
     return ModelResponse(parts=[ToolCallPart(tool.name, result)])
 
 
-async def advise(messages, _info):
+async def advise(messages, _info, *, markdown_gate):
     if any(t.name == "query_schedule" for t in _info.function_tools):
         part = messages[-1].parts[-1]
         if isinstance(part, ToolReturnPart):
             yield "已核对工具结果。"
+        elif "格式示例" in part.content:
+            yield "### 本周安排\n\n- **查账本**\n- 查看课表\n\n"
+            await asyncio.to_thread(markdown_gate.wait, 15)
+            yield "| 日期 | 事项 |\n| --- | --- |\n| 周三 | 训练 |\n\n```text\n周末复盘\n```\n\n"
+            yield "[学校网站](https://jw.suat-sz.edu.cn) · [本机文件](file:///test) <span id='raw-markup'>标记</span>"
         elif "入库" in part.content:
             yield {0: DeltaToolCall(name="save_assets", json_args="{}")}
         elif "刚才" in part.content and "我周三晚上要训练" in str(messages[:-1]):
@@ -109,9 +115,19 @@ async def advise(messages, _info):
 
 
 @pytest.fixture
-def workbench(tmp_path, monkeypatch, request):
+def markdown_gate():
+    gate = threading.Event()
+    yield gate
+    gate.set()
+
+
+@pytest.fixture
+def workbench(tmp_path, monkeypatch, request, markdown_gate):
     monkeypatch.setattr(models, "ALLOW_MODEL_REQUESTS", False)
-    model = FunctionModel(reply, stream_function=advise)
+    def stream(messages, info):
+        return advise(messages, info, markdown_gate=markdown_gate)
+
+    model = FunctionModel(reply, stream_function=stream)
     with socket.socket() as front_socket:
         front_socket.bind(("127.0.0.1", 0))
         front_port = front_socket.getsockname()[1]
@@ -339,6 +355,63 @@ def test_chat_attachment_approval_refreshes_asset_view(workbench):
     expect(chat.get_by_text("已核对工具结果。", exact=True)).to_be_visible()
 
 
+def test_assistant_markdown_stream_and_history(workbench, markdown_gate, tmp_path):
+    page, _ = workbench
+    chat = page.get_by_label("连续对话", exact=True)
+    chat.get_by_label("聊天消息").fill("给我一个格式示例")
+    chat.get_by_role("button", name="发送").click()
+    try:
+        expect(chat.get_by_role("heading", name="本周安排")).to_be_visible()
+        expect(chat.locator("li strong")).to_have_text("查账本")
+        expect(chat.get_by_role("cell", name="训练")).to_have_count(0)
+    finally:
+        markdown_gate.set()
+    expect(chat.get_by_role("cell", name="训练")).to_be_visible()
+    expect(chat.get_by_role("button", name="新建会话")).to_be_enabled()
+    page.reload()
+    expect(chat.locator("li strong")).to_have_text("查账本")
+    expect(chat.locator("pre code")).to_have_text("周末复盘\n")
+    expect(chat.get_by_role("link", name="学校网站")).to_have_attribute("href", "https://jw.suat-sz.edu.cn")
+    expect(chat.get_by_role("link", name="本机文件")).to_have_count(0)
+    expect(chat.locator("#raw-markup")).to_have_count(0)
+    chat.locator(".reply").screenshot(path=tmp_path / "reply.png")
+
+
+def test_model_settings_confirmed_edit_failure_and_reset(workbench, tmp_path):
+    page, origin = workbench
+    settings = page.get_by_role("button", name="模型设置", exact=True)
+    settings.click()
+    active = page.get_by_label("当前模型配置")
+    expect(active).to_contain_text("启动配置")
+    page.get_by_label("模型 API Key").fill("local-test-only")
+    page.get_by_label("对话模型 ID").fill("desk-model")
+    page.get_by_role("button", name="应用模型").click()
+    expect(active).to_contain_text("desk-model")
+    expect(page.get_by_text("模型已应用。下一条消息将使用 desk-model。")).to_be_visible()
+    expect(page.get_by_label("模型 API Key")).to_have_count(0)
+    assert page.request.get(origin + "/api/model-settings").json()["strong"] == "desk-model"
+    page.locator(".model-settings").screenshot(path=tmp_path / "applied.png")
+    page.reload()
+    settings.click()
+    expect(active).to_contain_text("desk-model")
+    page.get_by_role("button", name="更换模型").click()
+    expect(page.get_by_label("模型 API Key")).to_have_value("")
+    expect(page.get_by_label("对话模型 ID")).to_have_value("desk-model")
+    page.get_by_label("模型 API Key").fill("local-test-only")
+    page.get_by_label("对话模型 ID").fill("another-model")
+    endpoint = origin + "/api/model-settings"
+    page.route(endpoint, lambda route: route.fulfill(status=503, json={"error": {"message": "暂时无法保存"}}))
+    page.get_by_role("button", name="应用模型").click()
+    expect(page.get_by_role("alert")).to_have_text("暂时无法保存")
+    expect(active).to_contain_text("desk-model")
+    page.unroute(endpoint)
+    page.get_by_role("button", name="取消更换").click()
+    page.get_by_role("button", name="恢复启动配置").click()
+    expect(active).to_contain_text("启动配置")
+    expect(page.get_by_label("模型 API Key")).to_be_visible()
+    assert page.request.get(endpoint).json() == {}
+
+
 def test_native_daily_and_campus_tools_use_one_workbench(workbench, tmp_path):
     page, _ = workbench
     uri = page.url
@@ -348,10 +421,28 @@ def test_native_daily_and_campus_tools_use_one_workbench(workbench, tmp_path):
     page.get_by_label("金额（元）", exact=True).fill("24")
     page.get_by_role("button", name="保存流水").click()
     expect(page.get_by_text("支出 ¥24", exact=False).first).to_be_visible()
+    cover = page.locator(".life-cover")
+    expect(cover.locator("img")).to_have_js_property("naturalWidth", 176)
+    page.get_by_text("设置预算", exact=True).click()
+    page.get_by_label("预算（元）", exact=True).fill("100")
+    page.get_by_role("button", name="保存月预算").click()
+    expect(cover).to_contain_text("预算已用 24%")
+    assert "24%" in cover.locator(".life-ring").evaluate("(el) => getComputedStyle(el).backgroundImage")
+    cover.screenshot(path=tmp_path / "life-ledger.png")
     page.get_by_role("button", name="健康与训练").click()
     page.get_by_role("button", name="喝水 +1 杯").click()
     expect(page.get_by_text("饮水 1 杯", exact=False)).to_be_visible()
     page.screenshot(path=tmp_path / "native-life.png", full_page=True)
+    cover.screenshot(path=tmp_path / "life-training.png")
+    page.get_by_role("button", name="待办与旅行", exact=True).click()
+    expect(cover).to_contain_text("待完成")
+    page.set_viewport_size({"width": 390, "height": 844})
+    cover.screenshot(path=tmp_path / "life-plans.png")
+    page.get_by_role("button", name="机会日历", exact=True).click()
+    expect(cover).to_contain_text("已关注")
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    cover.screenshot(path=tmp_path / "life-calendar.png")
+    page.set_viewport_size({"width": 1440, "height": 1000})
     page.get_by_role("button", name="校园工具", exact=True).click()
     page.get_by_role("button", name="我现在赶得上吗").click()
     page.get_by_label("出发时间（北京）").fill("2027-03-08T12:00")

@@ -1,6 +1,8 @@
 import { useRef, useState, type ReactNode } from 'react'
 import { api, API_ORIGIN, explain, json } from '../api/client'
 import { campusDate, useResource } from '../api/data'
+import ledgerArt from '../../../static/ledger-spot.webp'
+import trainingArt from '../../../static/training-spot.webp'
 
 interface Transaction {
   note?: string
@@ -182,6 +184,44 @@ export function Switches<T extends string>({
   )
 }
 const groups = ['收支与预算', '健康与训练', '待办与旅行', '机会日历'] as const
+type LifeGroup = (typeof groups)[number]
+function LifeCover({ group, data, month }: { group: LifeGroup; data?: LifeData; month: string }) {
+  const today = campusDate()
+  const ledger = group === '收支与预算', training = group === '健康与训练'
+  let caption = ''
+  let fraction: number | undefined
+  if (ledger) {
+    caption = month.replace('-', ' 年 ') + ' 月账本'
+    const budget = data?.finance.monthly_budget
+    if (budget && budget > 0 && data) {
+      fraction = data.finance.spent / budget
+      caption += ' · 预算已用 ' + Math.round(fraction * 100) + '%'
+    }
+  } else if (training && data) {
+    const { week_minutes, exercise_minutes_goal } = data.health
+    caption = '本周训练 ' + week_minutes + ' 分钟'
+    if (exercise_minutes_goal && exercise_minutes_goal > 0) {
+      fraction = week_minutes / exercise_minutes_goal
+      caption += ' / 目标 ' + exercise_minutes_goal + ' 分钟'
+    }
+  } else if (group === '待办与旅行' && data) {
+    caption = '待完成 ' + data.todos.filter(t => !t.done).length + ' 项'
+    if (data.travel?.trip_name) caption += ' · ' + data.travel.trip_name
+  } else if (group === '机会日历' && data) {
+    caption = '今天 ' + Number(today.slice(5, 7)) + ' 月 ' + Number(today.slice(8)) + ' 日 · 已关注 ' + data.reminders.length + ' 项'
+  }
+  return <header className="life-cover">
+    <div><h2>生活记录</h2><p>{caption}</p></div>
+    <div className="life-spot" aria-hidden="true">
+      <i className="life-ring" style={fraction === undefined ? undefined : {
+        background: 'conic-gradient(var(--sage) ' + Math.min(100, Math.max(0, fraction * 100)) + '%, var(--rule) 0)'
+      }} />
+      {ledger || training ? <img alt="" width="88" height="88" src={ledger ? ledgerArt : trainingArt} />
+        : group === '待办与旅行' ? <span className="life-compass"><i /></span>
+        : <span className="life-date"><small>{Number(today.slice(5, 7))} 月</small>{Number(today.slice(8))}</span>}
+    </div>
+  </header>
+}
 export function Life({ revision, refresh }: { revision: number; refresh: () => void }) {
   const [group, setGroup] = useState<(typeof groups)[number]>('收支与预算')
   const [month, setMonth] = useState(campusDate().slice(0, 7))
@@ -189,7 +229,7 @@ export function Life({ revision, refresh }: { revision: number; refresh: () => v
   const save = useLifeSave(refresh)
   return (
     <section className="sheet native-work">
-      <h2>生活记录</h2>
+      <LifeCover group={group} data={data} month={month} />
       <Switches options={groups} selected={group} select={setGroup} label="生活记录入口" />
       {error && (
         <p role="alert">
@@ -231,10 +271,11 @@ function Ledger({
           }}
         />
       </label>
-      <p className="readings">
-        收入 ¥{f.income}　支出 ¥{f.spent}　
-        {f.remaining == null ? '尚未设总预算' : '预算剩余 ¥' + f.remaining}
-      </p>
+      <ul className="life-readings" aria-label="月度收支">
+        <li><i aria-hidden="true">↙</i>收入 ¥{f.income}</li>
+        <li><i aria-hidden="true">↗</i>支出 ¥{f.spent}</li>
+        <li><i aria-hidden="true">◎</i>{f.remaining == null ? '尚未设总预算' : '预算剩余 ¥' + f.remaining}</li>
+      </ul>
       <ActionForm
         clear
         button="保存流水"
@@ -415,10 +456,12 @@ function HealthLog({ data, save }: LifeProps) {
   const h = data.health
   return (
     <>
-      <p className="readings">
-        饮水 {h.water_cups} 杯　步数 {h.today_steps ?? '—'}　睡眠 {h.sleep_hours ?? '—'} 小时　心情{' '}
-        {h.mood || '—'}
-      </p>
+      <ul className="life-readings" aria-label="今日健康">
+        <li><i className="water-drop" aria-hidden="true" />饮水 {h.water_cups} 杯</li>
+        <li><i className="footsteps" aria-hidden="true" />步数 {h.today_steps ?? '—'}</li>
+        <li><i aria-hidden="true">☾</i>睡眠 {h.sleep_hours ?? '—'} 小时</li>
+        <li><i aria-hidden="true">☺</i>心情 {h.mood || '—'}</li>
+      </ul>
       <ActionForm button="喝水 +1 杯" submit={() => save({ kind: 'water' })} />
       <ActionForm
         button="保存每日记录"

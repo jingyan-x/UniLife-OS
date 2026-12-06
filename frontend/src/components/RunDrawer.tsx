@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { API_ORIGIN } from '../api/client'
+import { AssistantMarkdown } from './AssistantMarkdown'
 import { campusTime } from '../api/data'
 import type { AgentRun } from '../api/useRun'
 import type { Outcome } from '../types/api'
@@ -126,7 +127,7 @@ export function RunDetails({ run, showText = true }: { run: AgentRun; showText?:
         </ol>
       )}
       {showText && view.text && (
-        <p className="answer">{view.result?.kind === 'export' ? '申报材料已打包。' : view.text}</p>
+        <AssistantMarkdown text={view.result?.kind === 'export' ? '申报材料已打包。' : view.text} />
       )}
       {view.result?.kind === 'export' && <Download result={view.result} />}
       {view.message && <p role="alert">{view.message}</p>}

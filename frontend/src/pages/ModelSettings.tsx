@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { api, explain, json } from '../api/client'
 import { useResource } from '../api/data'
 
@@ -41,27 +41,100 @@ const providers: Record<string, Preset> = {
   硅基流动: { url: 'https://api.siliconflow.cn/v1' },
   自定义: { url: '' },
 }
+interface ModelInfo {
+  base_url?: string
+  fast?: string
+  strong?: string
+  protocol?: Protocol
+}
+function providerName(config: ModelInfo) {
+  if (!config.base_url) return 'DeepSeek'
+  return Object.keys(providers).find(name =>
+    providers[name].url === config.base_url && (providers[name].protocol || 'openai') === config.protocol
+  ) ?? '自定义'
+}
 export function ModelSettings() {
   const [revision, update] = useState(0)
-  const current = useResource<{
-    base_url?: string
-    fast?: string
-    strong?: string
-    protocol?: Protocol
-  }>('/model-settings', revision)
-  const [preset, setPreset] = useState('DeepSeek'),
-    [url, setUrl] = useState(providers.DeepSeek.url)
-  const [protocol, setProtocol] = useState<Protocol>('openai'),
+  const current = useResource<ModelInfo>('/model-settings', revision)
+  return (
+    <section className="sheet native-work model-settings">
+      <h2>模型设置</h2>
+      {current.data ? <SettingsPanel initial={current.data} /> : current.error
+        ? <p role="alert">{current.error} <button onClick={() => update(n => n + 1)}>重新读取配置</button></p>
+        : <p role="status">正在读取当前配置…</p>}
+    </section>
+  )
+}
+function SettingsPanel({ initial }: { initial: ModelInfo }) {
+  const [active, setActive] = useState(initial)
+  const [editing, setEditing] = useState(!initial.base_url)
+  const [resetting, setResetting] = useState(false)
+  const [feedback, setFeedback] = useState('')
+  const [error, setError] = useState('')
+  const summary = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (feedback) summary.current?.focus()
+  }, [feedback])
+  async function reset() {
+    setResetting(true)
+    setError('')
+    try {
+      const restored = await api<ModelInfo>('/model-settings/reset', { method: 'POST' })
+      setActive(restored)
+      setEditing(true)
+      setFeedback('已恢复启动配置。')
+    } catch (e) { setError(explain(e)) }
+    finally { setResetting(false) }
+  }
+  return <>
+    <div className={'model-current' + (active.base_url ? ' configured' : '')} role="region"
+      aria-label="当前模型配置" tabIndex={-1} ref={summary}>
+      <span className="model-seal" aria-hidden="true">{active.base_url ? '✓' : '◦'}</span>
+      <div>
+        <small>当前使用{active.base_url ? ' · ' + providerName(active) : ''}</small>
+        <h3>{active.strong || '启动配置'}</h3>
+        {active.base_url && <p>{active.base_url}
+          {active.fast && active.fast !== active.strong && <> · 快速模型 {active.fast}</>}
+        </p>}
+      </div>
+    </div>
+    <p className="model-feedback" role="status">{feedback}</p>
+    {error && <p role="alert">{error}</p>}
+    {editing ? <SettingsEditor active={active}
+      cancel={() => setEditing(false)}
+      applied={info => {
+        setActive(info)
+        setEditing(false)
+        setFeedback('模型已应用。下一条消息将使用 ' + info.strong + '。')
+      }} /> : <>
+        <p className="muted">密钥仅用于本次运行。重启后将恢复启动配置。</p>
+        <div className="button-row model-actions">
+          <button className="secondary" disabled={resetting} onClick={() => {
+            setFeedback(''); setError(''); setEditing(true)
+          }}>更换模型</button>
+          <button className="text-btn" disabled={resetting} onClick={() => void reset()}>
+            {resetting ? '正在恢复…' : '恢复启动配置'}
+          </button>
+        </div>
+      </>}
+  </>
+}
+function SettingsEditor({ active, applied, cancel }: {
+  active: ModelInfo; applied: (info: ModelInfo) => void; cancel: () => void
+}) {
+  const [preset, setPreset] = useState(providerName(active)),
+    [url, setUrl] = useState(active.base_url || providers.DeepSeek.url)
+  const [protocol, setProtocol] = useState<Protocol>(active.protocol || 'openai'),
     [secret, setSecret] = useState('')
-  const [strong, setStrong] = useState(''),
-    [fast, setFast] = useState(''),
+  const [strong, setStrong] = useState(active.strong || ''),
+    [fast, setFast] = useState(active.fast !== active.strong ? active.fast || '' : ''),
     [options, setOptions] = useState<string[]>([])
-  const [working, setWorking] = useState(false),
+  const [working, setWorking] = useState<'' | 'catalog' | 'apply'>(''),
     [error, setError] = useState(''),
     [note, setNote] = useState('')
   const credentials = () => ({ base_url: url.trim(), protocol, key: secret })
-  async function act(fn: () => Promise<void>) {
-    setWorking(true)
+  async function act(action: 'apply' | 'catalog', fn: () => Promise<void>) {
+    setWorking(action)
     setError('')
     setNote('')
     try {
@@ -69,24 +142,17 @@ export function ModelSettings() {
     } catch (e) {
       setError(explain(e))
     } finally {
-      setWorking(false)
+      setWorking('')
     }
   }
   return (
-    <section className="sheet native-work">
-      <h2>模型设置</h2>
-      <p className="muted">
-        {current.data?.base_url
-          ? '使用中 · ' + current.data.base_url + ' · ' + current.data.strong
-          : '使用中 · 后端启动配置'}
-        。密钥仅保留在本机后端内存中。
-      </p>
+    <>
       <form
         className="native-form"
         onSubmit={(e) => {
           e.preventDefault()
-          void act(async () => {
-            await api(
+          void act('apply', async () => {
+            const result = await api<ModelInfo>(
               '/model-settings',
               json('PUT', {
                 ...credentials(),
@@ -95,12 +161,11 @@ export function ModelSettings() {
               }),
             )
             setSecret('')
-            update((n) => n + 1)
-            setNote('已应用到本机工作台。')
+            applied(result)
           })
         }}
       >
-        <fieldset disabled={working}>
+        <fieldset disabled={!!working}>
           <label>
             模型平台
             <select
@@ -130,6 +195,7 @@ export function ModelSettings() {
               onChange={(e) => setSecret(e.target.value)}
               type="password"
               autoComplete="off"
+              placeholder={active.base_url ? '更换配置需重新输入密钥' : '输入平台提供的 API Key'}
               required
             />
           </label>
@@ -138,7 +204,7 @@ export function ModelSettings() {
             disabled={!url.trim() || !secret}
             className="text-btn"
             onClick={() =>
-              void act(async () => {
+              void act('catalog', async () => {
                 const ids = await api<string[]>('/model-settings/catalog', json('POST', credentials()))
                 setOptions(ids)
                 setNote(
@@ -149,7 +215,7 @@ export function ModelSettings() {
               })
             }
           >
-            读取可用模型
+            {working === 'catalog' ? '正在读取…' : '读取可用模型'}
           </button>
           <label>
             对话模型 ID
@@ -192,23 +258,14 @@ export function ModelSettings() {
               <input list="provider-models" value={fast} onChange={(e) => setFast(e.target.value)} />
             </label>
           </details>
-          <button className="primary">应用模型</button>
+          {error && <p role="alert">{error}</p>}
+          {note && <p role="status">{note}</p>}
+          <div className="button-row model-actions">
+            <button className="primary">{working === 'apply' ? '正在应用…' : '应用模型'}</button>
+            {active.base_url && <button type="button" className="text-btn" onClick={cancel}>取消更换</button>}
+          </div>
         </fieldset>
       </form>
-      <button
-        className="secondary"
-        disabled={working}
-        onClick={() =>
-          void act(async () => {
-            await api('/model-settings/reset', { method: 'POST' })
-            setSecret('')
-            update((n) => n + 1)
-            setNote('已恢复启动配置。')
-          })
-        }
-      >
-        恢复启动配置
-      </button>
       {providers[preset].docs && (
         <p>
           <a target="_blank" rel="noreferrer" href={providers[preset].docs}>
@@ -216,8 +273,6 @@ export function ModelSettings() {
           </a>
         </p>
       )}
-      {(error || current.error) && <p role="alert">{error || current.error}</p>}
-      {note && <p aria-live="polite">{note}</p>}
-    </section>
+    </>
   )
 }

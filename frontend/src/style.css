@@ -530,6 +530,73 @@ small {
 .native-form {
   margin: 0.7rem 0 1rem;
 }
+.model-current {
+  display: flex; align-items: center; gap: 0.85rem;
+  margin: 0.9rem 0 0.65rem; padding: 0.75rem 1rem;
+  border-inline-start: 3px solid var(--rule); background: #eee9e0;
+}
+.model-current.configured { border-color: var(--sage); background: #e9ede2; }
+.model-current .model-seal {
+  display: grid; place-items: center; flex: none; width: 2rem; height: 2rem;
+  border: 1px solid currentColor; border-radius: 50%; color: var(--muted);
+}
+.model-current.configured .model-seal { background: var(--sage); color: var(--surface); }
+.model-settings .model-current h3 { margin: 0; font-size: 1.18rem; overflow-wrap: anywhere; }
+.model-current small, .model-current p { color: var(--muted); overflow-wrap: anywhere; }
+.model-actions { margin-top: 0.8rem; }
+.model-feedback:not(:empty) { color: #40543d; font-weight: 650; margin-block: 0.5rem; }
+.model-settings fieldset { min-width: 0; max-width: 40rem; padding: 0; }
+.model-settings .native-form label { display: grid; gap: 0.2rem; margin-block: 0.75rem; }
+.model-settings :is(input,select) { width: 100%; }
+.model-settings details { margin-top: 0.8rem; }
+.life-cover {
+  display: flex; align-items: center; justify-content: space-between; gap: 0.8rem;
+  padding: 0.55rem clamp(0.8rem, 2.4vw, 1.7rem); min-height: 6.7rem;
+  border-block: 1px solid var(--rule); background: var(--surface);
+}
+.life-cover p { color: var(--muted); font-variant-numeric: tabular-nums; }
+.life-readings {
+  display: flex; flex-wrap: wrap; gap: 0.55rem 1.5rem;
+  margin-block: 0.7rem 1rem; padding-block: 0.65rem; border-block: 1px solid var(--rule);
+  font-variant-numeric: tabular-nums; list-style: none;
+}
+.life-readings li { display: inline-flex; align-items: center; gap: 0.45rem; }
+.life-readings i { display: inline-grid; place-items: center; width: 1.15rem; color: var(--sage); font: 600 1.1rem/1 Georgia, serif; }
+.life-readings li:nth-child(2n) i { color: var(--wine); }
+.life-readings .water-drop::before {
+  content: ''; width: 0.65rem; height: 0.65rem; border: 1.5px solid;
+  border-radius: 0 70% 60% 70%; transform: rotate(45deg);
+}
+.life-readings .footsteps::before {
+  content: ''; width: 0.32rem; height: 0.59rem; background: currentColor;
+  border-radius: 65% 50% 45% 40%; transform: rotate(-13deg) translate(-2px,1px); box-shadow: 0.4rem -0.18rem currentColor;
+}
+.life-spot { position: relative; display: grid; place-items: center; flex: none; width: 6.2rem; height: 5.4rem; }
+.life-spot img { position: relative; width: 5.55rem; height: 5.55rem; object-fit: contain; }
+.life-ring {
+  position: absolute; inset: 0.3rem auto auto 0; width: 4.5rem; height: 4.5rem; border-radius: 50%;
+  background: conic-gradient(#cab6a9, #ddd4c1, #b9c2b5, #cab6a9);
+  mask: radial-gradient(circle, transparent 60%, #000 62%);
+}
+.life-compass, .life-date {
+  position: relative; display: grid; place-items: center; margin-left: 0.65rem;
+  background: #f5edd9; color: var(--ink);
+}
+.life-compass {
+  width: 3.9rem; height: 3.9rem; border: 4px double #9c8563; border-radius: 50%;
+  background: repeating-conic-gradient(#9c8563 0deg 2deg, transparent 2deg 45deg) center / cover;
+}
+.life-compass::before { content: ''; position: absolute; inset: 4px; background: #f5edd9; border-radius: 50%; }
+.life-compass i {
+  width: 1rem; height: 2.8rem; transform: rotate(32deg);
+  background: linear-gradient(var(--wine) 50%, #9aa78c 50%); clip-path: polygon(50% 0,100% 50%,50% 100%,0 50%);
+}
+.life-date {
+  width: 3.55rem; height: 3.85rem; border: 1px solid #b9aa92; border-radius: 4px;
+  transform: rotate(6deg); grid-template-rows: 1.2rem 1fr; overflow: hidden;
+  font: bold 1.8rem/1 Georgia, serif;
+}
+.life-date small { width: 100%; background: var(--wine); color: var(--surface); text-align: center; font-size: 0.7rem; line-height: 1.2rem; }
 .native-form label,
 .native-work > label {
   display: block;
@@ -879,8 +946,7 @@ blockquote {
 .exchange + .exchange {
   margin-top: 1rem;
 }
-.utterance,
-.reply {
+.utterance {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -896,7 +962,30 @@ blockquote {
 .reply {
   margin: 0.75rem 0;
   line-height: 1.65;
+  overflow-wrap: anywhere;
+  min-width: 0;
 }
+.reply > * + * { margin-top: 0.65em; }
+.reply :is(h1,h2,h3,h4,h5,h6) {
+  font-family: inherit;
+  font-weight: 700;
+  font-size: 1.05em;
+  line-height: 1.45;
+}
+.reply ul, .reply ol { padding-inline-start: 1.4em; }
+.reply ul { list-style: disc; }
+.reply ol { list-style: decimal; }
+.reply li + li { margin-top: 0.2em; }
+.reply a { color: var(--wine); text-decoration: underline; text-underline-offset: 2px; }
+.reply blockquote { border-inline-start: 2px solid var(--sage); padding-inline-start: 0.8em; white-space: normal; }
+.reply code { background: #eee9e0; padding: 0.06em 0.25em; border-radius: 3px; font-size: 0.9em; }
+.reply pre, .reply-table { max-width: 100%; overflow-x: auto; }
+.reply pre { background: #eee9e0; border-radius: 7px; padding: 0.65em 0.8em; white-space: pre; }
+.reply pre code { padding: 0; }
+.reply table { border-collapse: collapse; font-size: 0.92em; }
+.reply :is(th,td) { padding: 0.25em 0.55em; border: 1px solid var(--rule); }
+.reply th { background: #f1ede4; }
+.reply li:has(> input[type='checkbox']) { list-style: none; }
 .memory-card {
   margin: 0.65rem 0;
   padding: 0.75rem 0.9rem;

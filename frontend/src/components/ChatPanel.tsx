@@ -4,6 +4,7 @@ import { useResource } from '../api/data'
 import type { AgentRun } from '../api/useRun'
 import type { AgentInput, ChatMemory, SessionHistory, SessionSummary } from '../types/api'
 import { Inbox } from './Inbox'
+import { AssistantMarkdown } from './AssistantMarkdown'
 import { Download, RunDetails } from './RunDrawer'
 
 function clock(value: number) {
@@ -220,7 +221,7 @@ function Transcript({
         .map((t) => (
           <article className="exchange" key={t.request_id}>
             <p className="utterance">{t.user_text}</p>
-            {t.assistant_text && <p className="reply">{t.assistant_text}</p>}
+            {t.assistant_text && <AssistantMarkdown text={t.assistant_text} />}
             {t.status !== 'completed' && (
               <small className="muted">
                 {
@@ -245,7 +246,7 @@ function Transcript({
         <article className="exchange">
           <p className="utterance">{related.text}</p>
           <RunDetails run={run} showText={false} />
-          {run.view.text && <p className="reply">{run.view.text}</p>}
+          {run.view.text && <AssistantMarkdown text={run.view.text} />}
           {run.view.suggestions.map((m) => (
             <MemoryCard key={m.id} item={memories.find((x) => x.id === m.id) ?? m} changed={refresh} />
           ))}
