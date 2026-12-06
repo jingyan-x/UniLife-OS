@@ -5,87 +5,13 @@
 """
 from __future__ import annotations
 
+
 from datetime import datetime, timedelta
 
 from modules.mock_data import get_todos, get_upcoming_exams
 from modules.persistence import update_todo_status, add_todo as persist_add_todo
 from agent.tools._validators import validate_non_empty_str
-
-
-SCHEMAS: list[dict] = [
-    {
-        "type": "function",
-        "function": {
-            "name": "query_todos",
-            "description": "查询待办事项列表。可以筛选全部、未完成或已完成。",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "status": {
-                        "type": "string",
-                        "description": "筛选状态：all=全部，pending=未完成，done=已完成",
-                        "enum": ["all", "pending", "done"],
-                    }
-                },
-                "required": [],
-            },
-        },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "toggle_todo",
-            "description": "切换一个待办事项的完成状态（完成↔未完成）。",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "task_id": {"type": "integer", "description": "待办事项的 ID"}
-                },
-                "required": ["task_id"],
-            },
-        },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "add_todo",
-            "description": "新增一个待办事项。用户说'帮我添加一个待办'、'记一下要做的事'时调用。",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "task": {"type": "string", "description": "待办事项内容"},
-                    "deadline": {"type": "string", "description": "截止日期，格式 YYYY-MM-DD"},
-                    "priority": {
-                        "type": "string",
-                        "description": "优先级",
-                        "enum": ["🔴 紧急", "🟡 重要", "🟢 普通"],
-                    },
-                    "category": {
-                        "type": "string",
-                        "description": "分类",
-                        "enum": ["学业", "生活", "社交"],
-                    },
-                },
-                "required": ["task", "deadline"],
-            },
-        },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "query_exams",
-            "description": "查询近期考试安排和倒计时。",
-            "parameters": {"type": "object", "properties": {}, "required": []},
-        },
-    },
-]
-
-DISPLAY_NAMES: dict[str, str] = {
-    "query_todos": "查询待办事项",
-    "toggle_todo": "更新待办状态",
-    "add_todo": "新增待办事项",
-    "query_exams": "查询考试安排",
-}
+from agent.schemas import Permission, general_tool
 
 
 def _exec_query_todos(args: dict) -> str:
@@ -191,12 +117,47 @@ def _exec_query_exams(args: dict) -> str:
     return "\n".join(lines)
 
 
-def register(schemas: list, display_names: dict, registry: dict) -> None:
-    schemas.extend(SCHEMAS)
-    display_names.update(DISPLAY_NAMES)
-    registry.update({
-        "query_todos": _exec_query_todos,
-        "toggle_todo": _exec_toggle_todo,
-        "add_todo": _exec_add_todo,
-        "query_exams": _exec_query_exams,
-    })
+TOOLS = (
+    general_tool(
+        'query_todos',
+        '查询待办事项列表。可以筛选全部、未完成或已完成。',
+        {
+            'status': {
+                'type': 'string',
+                'description': '筛选状态：all=全部，pending=未完成，done=已完成',
+                'enum': ['all', 'pending', 'done'],
+            },
+        },
+        title='查询待办事项', permission=Permission.WRITE_REVERSIBLE,
+        handler=_exec_query_todos,
+    ),
+    general_tool(
+        'toggle_todo',
+        '切换一个待办事项的完成状态（完成↔未完成）。',
+        {
+            'task_id': {'type': 'integer', 'description': '待办事项的 ID'},
+        },
+        required=['task_id'],
+        title='更新待办状态', permission=Permission.WRITE_REVERSIBLE,
+        handler=_exec_toggle_todo,
+    ),
+    general_tool(
+        'add_todo',
+        "新增一个待办事项。用户说'帮我添加一个待办'、'记一下要做的事'时调用。",
+        {
+            'task': {'type': 'string', 'description': '待办事项内容'},
+            'deadline': {'type': 'string', 'description': '截止日期，格式 YYYY-MM-DD'},
+            'priority': {'type': 'string', 'description': '优先级', 'enum': ['🔴 紧急', '🟡 重要', '🟢 普通']},
+            'category': {'type': 'string', 'description': '分类', 'enum': ['学业', '生活', '社交']},
+        },
+        required=['task', 'deadline'],
+        title='新增待办事项', permission=Permission.WRITE_REVERSIBLE,
+        handler=_exec_add_todo,
+    ),
+    general_tool(
+        'query_exams',
+        '查询近期考试安排和倒计时。',
+        title='查询考试安排', permission=Permission.WRITE_REVERSIBLE,
+        handler=_exec_query_exams,
+    ),
+)

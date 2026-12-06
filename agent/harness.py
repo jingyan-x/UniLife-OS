@@ -2,10 +2,10 @@
 from collections.abc import Callable
 import json
 import logging
-from math import isfinite
 from time import monotonic
 
 from agent.provider import provider_error
+from agent.schemas import validate_arguments
 
 MAX_TOOL_ROUNDS = 5
 MAX_TOOL_CALLS = 16
@@ -164,17 +164,10 @@ def _dispatch(name, raw, allowed, execute, completed_actions) -> str:
         args = json.loads(raw, parse_constant=_reject_json_constant)
     except (ValueError, TypeError, RecursionError):
         return "参数不是有效 JSON，本次操作未执行。"
-    if not isinstance(args, dict):
-        return "工具参数须为 JSON 对象。"
-    if missing := set(schema.get("required", ())) - args.keys():
-        return f"缺少参数：{'、'.join(sorted(missing))}。"
-    properties = schema.get("properties", {})
-    for key, value in args.items():
-        if key not in properties:
-            return f"未知参数：{key}。"
-        field = properties[key]
-        if not _matches(value, field):
-            return f"参数 {key} 的类型或取值无效。"
+    try:
+        validate_arguments(args, schema)
+    except ValueError as exc:
+        return str(exc)
 
     signature = (name, json.dumps(args, sort_keys=True, ensure_ascii=False))
     # Read operations stay fresh after writes. Repeated successful writes are only applied once per turn.
@@ -192,18 +185,3 @@ def _dispatch(name, raw, allowed, execute, completed_actions) -> str:
 
 def _reject_json_constant(value: str) -> None:
     raise ValueError(value)
-
-
-def _matches(value, schema: dict) -> bool:
-    types = {"string": (str,), "integer": (int,), "number": (float, int),
-             "boolean": (bool,), "array": (list,), "object": (dict,)}
-    kind = schema.get("type")
-    if kind in types and type(value) not in types[kind]:
-        return False
-    if type(value) is float and not isfinite(value):
-        return False
-    if "enum" in schema and value not in schema["enum"]:
-        return False
-    if kind == "array" and "items" in schema:
-        return all(_matches(item, schema["items"]) for item in value)
-    return True

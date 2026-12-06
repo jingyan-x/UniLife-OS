@@ -1,8 +1,7 @@
 """
 UniLife OS — 工具执行入口
 
-execute_tool(name, args) 是 chat_engine 收到 LLM function_call 后调用的唯一入口。
-- 所有工具通过 agent.tools.{...}.register() 写入 _TOOL_REGISTRY。
+execute_tool(name, args) 从统一注册表调用通用对话工具。
 - 未注册工具返回友好错误串，不抛异常。
 - 工具内部抛异常时也包装为错误串返回（LLM 继续会话，而不是挂掉）。
 - R3 起成功路径末尾调 proactive.engine.scan_safely，刷新主动关怀事件。
@@ -12,10 +11,8 @@ from __future__ import annotations
 
 from datetime import datetime
 import logging
-from typing import Callable
 
-# 工具名 → 回调。回调签名：Callable[[dict], str]。
-_TOOL_REGISTRY: dict[str, Callable[[dict], str]] = {}
+from agent.schemas import GENERAL, VISION, tool_registry
 
 # 最近 N 次工具调用（非持久化，跟随进程）。只做可观测性使用。
 _MAX_RECENT = 5
@@ -31,8 +28,8 @@ def execute_tool(name: str, args: dict) -> str:
 
     所有调用（成功 / 失败）都会被追加到 _RECENT_TOOL_CALLS（最多 N 条，先进先出）。
     """
-    fn = _TOOL_REGISTRY.get(name)
-    if fn is None:
+    definition = tool_registry().get(name)
+    if definition is None or definition.scope not in (GENERAL, VISION):
         result = f"未知工具: {name}"
         _record_call(name, args, result, ok=False)
         return result
@@ -41,7 +38,7 @@ def execute_tool(name: str, args: dict) -> str:
         _record_call(name, args, result, ok=False)
         return result
     try:
-        result = fn(args)
+        result = definition.invoke(args)
     except Exception as e:
         logger.warning("Tool %s failed: %s", name, type(e).__name__)
         result = "工具执行出错，请检查参数或本地数据文件。"

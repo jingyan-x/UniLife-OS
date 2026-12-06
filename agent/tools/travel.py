@@ -5,6 +5,7 @@
 """
 from __future__ import annotations
 
+
 from modules.mock_data import get_travel_plan
 from modules.persistence import (
     update_travel as persist_update_travel,
@@ -18,137 +19,7 @@ from modules.persistence import (
 )
 
 from agent.tools._validators import validate_cost_non_negative
-
-
-SCHEMAS: list[dict] = [
-    {
-        "type": "function",
-        "function": {
-            "name": "query_travel",
-            "description": "查询旅行计划，包括行程、预算和必带清单。",
-            "parameters": {"type": "object", "properties": {}, "required": []},
-        },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "update_travel",
-            "description": "修改或创建旅行计划。修改时可更新名称、日期、预算等。创建时设 create=true 会清空旧行程与必带清单的勾选状态，之后用 add_itinerary_stop 添加新行程。",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "trip_name": {"type": "string", "description": "旅行名称"},
-                    "date": {"type": "string", "description": "旅行日期，格式 YYYY-MM-DD"},
-                    "budget": {"type": "number", "description": "旅行预算（元）"},
-                    "status": {
-                        "type": "string",
-                        "description": "旅行状态",
-                        "enum": ["计划中", "已确认", "进行中", "已完成", "已取消"],
-                    },
-                    "companions": {
-                        "type": "array",
-                        "items": {"type": "string"},
-                        "description": "同行人列表",
-                    },
-                    "packing_list": {
-                        "type": "array",
-                        "items": {"type": "string"},
-                        "description": "必带清单物品列表",
-                    },
-                    "create": {
-                        "type": "boolean",
-                        "description": "设为 true 创建新计划，清空旧行程及清单勾选。",
-                    },
-                    "delete": {"type": "boolean", "description": "设为 true 删除整个旅行计划"},
-                },
-                "required": [],
-            },
-        },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "add_itinerary_stop",
-            "description": "给旅行计划新增一个行程站点。用户说'加一个景点'、'行程加个午餐'时调用。",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "time": {"type": "string", "description": "时间，如 '14:00' 或 '14:00-16:00'"},
-                    "activity": {"type": "string", "description": "活动内容，如 '参观博物馆'"},
-                    "location": {"type": "string", "description": "地点"},
-                    "cost": {"type": "number", "description": "预估花费（元），默认 0"},
-                    "icon": {"type": "string", "description": "图标 emoji，默认 📍"},
-                },
-                "required": ["time", "activity", "location"],
-            },
-        },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "delete_itinerary_stop",
-            "description": "删除旅行计划中的一个行程站点。用户说'去掉骑行那一站'、'删掉第3个行程'时调用。支持按序号或活动名称匹配。",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "index": {"type": "integer", "description": "站点序号（从 1 开始，用户视角）"},
-                    "activity_name": {"type": "string", "description": "活动名称（模糊匹配）"},
-                },
-                "required": [],
-            },
-        },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "update_itinerary_stop",
-            "description": "修改旅行计划中一个行程站点的信息。用户说'午餐改到12:30'、'骑行费用改成40'时调用。",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "index": {"type": "integer", "description": "站点序号（从 1 开始，用户视角）"},
-                    "activity_name": {"type": "string", "description": "活动名称（模糊匹配，当不知道序号时使用）"},
-                    "time": {"type": "string", "description": "新的时间"},
-                    "activity": {"type": "string", "description": "新的活动内容"},
-                    "location": {"type": "string", "description": "新的地点"},
-                    "cost": {"type": "number", "description": "新的预估花费（元）"},
-                    "icon": {"type": "string", "description": "新的图标 emoji"},
-                },
-                "required": [],
-            },
-        },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "update_packing",
-            "description": "更新旅行必带清单的勾选状态。用户说'充电宝准备好了'、'帮我勾掉防晒霜'时调用。",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "item": {
-                        "type": "string",
-                        "description": "清单物品名称，如 '充电宝'、'防晒霜'、'学生证（门票优惠）'、'水杯'、'零食'",
-                    },
-                    "checked": {
-                        "type": "boolean",
-                        "description": "是否已准备好（true=已勾选，false=取消勾选）",
-                    },
-                },
-                "required": ["item", "checked"],
-            },
-        },
-    },
-]
-
-DISPLAY_NAMES: dict[str, str] = {
-    "query_travel": "查询旅行计划",
-    "update_travel": "修改旅行计划",
-    "add_itinerary_stop": "新增行程站点",
-    "delete_itinerary_stop": "删除行程站点",
-    "update_itinerary_stop": "修改行程站点",
-    "update_packing": "更新旅行清单",
-}
+from agent.schemas import Permission, general_tool
 
 
 # ---------------------------------------------------------------------------
@@ -357,14 +228,80 @@ def _exec_update_packing(args: dict) -> str:
     return f"已取消勾选旅行清单物品「{item}」。"
 
 
-def register(schemas: list, display_names: dict, registry: dict) -> None:
-    schemas.extend(SCHEMAS)
-    display_names.update(DISPLAY_NAMES)
-    registry.update({
-        "query_travel": _exec_query_travel,
-        "update_travel": _exec_update_travel,
-        "add_itinerary_stop": _exec_add_itinerary_stop,
-        "delete_itinerary_stop": _exec_delete_itinerary_stop,
-        "update_itinerary_stop": _exec_update_itinerary_stop,
-        "update_packing": _exec_update_packing,
-    })
+TOOLS = (
+    general_tool(
+        'query_travel',
+        '查询旅行计划，包括行程、预算和必带清单。',
+        title='查询旅行计划', permission=Permission.WRITE_REVERSIBLE,
+        handler=_exec_query_travel,
+    ),
+    general_tool(
+        'update_travel',
+        (
+            '修改或创建旅行计划。修改时可更新名称、日期、预算等。创建时设 create=true 会清空旧行程与必带清单的勾选状态，之后用 '
+            'add_itinerary_stop 添加新行程。'
+        ),
+        {
+            'trip_name': {'type': 'string', 'description': '旅行名称'},
+            'date': {'type': 'string', 'description': '旅行日期，格式 YYYY-MM-DD'},
+            'budget': {'type': 'number', 'description': '旅行预算（元）'},
+            'status': {'type': 'string', 'description': '旅行状态', 'enum': ['计划中', '已确认', '进行中', '已完成', '已取消']},
+            'companions': {'type': 'array', 'items': {'type': 'string'}, 'description': '同行人列表'},
+            'packing_list': {'type': 'array', 'items': {'type': 'string'}, 'description': '必带清单物品列表'},
+            'create': {'type': 'boolean', 'description': '设为 true 创建新计划，清空旧行程及清单勾选。'},
+            'delete': {'type': 'boolean', 'description': '设为 true 删除整个旅行计划'},
+        },
+        title='修改旅行计划', permission=Permission.WRITE_CRITICAL,
+        handler=_exec_update_travel,
+    ),
+    general_tool(
+        'add_itinerary_stop',
+        "给旅行计划新增一个行程站点。用户说'加一个景点'、'行程加个午餐'时调用。",
+        {
+            'time': {'type': 'string', 'description': "时间，如 '14:00' 或 '14:00-16:00'"},
+            'activity': {'type': 'string', 'description': "活动内容，如 '参观博物馆'"},
+            'location': {'type': 'string', 'description': '地点'},
+            'cost': {'type': 'number', 'description': '预估花费（元），默认 0'},
+            'icon': {'type': 'string', 'description': '图标 emoji，默认 📍'},
+        },
+        required=['time', 'activity', 'location'],
+        title='新增行程站点', permission=Permission.WRITE_REVERSIBLE,
+        handler=_exec_add_itinerary_stop,
+    ),
+    general_tool(
+        'delete_itinerary_stop',
+        "删除旅行计划中的一个行程站点。用户说'去掉骑行那一站'、'删掉第3个行程'时调用。支持按序号或活动名称匹配。",
+        {
+            'index': {'type': 'integer', 'description': '站点序号（从 1 开始，用户视角）'},
+            'activity_name': {'type': 'string', 'description': '活动名称（模糊匹配）'},
+        },
+        title='删除行程站点', permission=Permission.WRITE_CRITICAL,
+        handler=_exec_delete_itinerary_stop,
+    ),
+    general_tool(
+        'update_itinerary_stop',
+        "修改旅行计划中一个行程站点的信息。用户说'午餐改到12:30'、'骑行费用改成40'时调用。",
+        {
+            'index': {'type': 'integer', 'description': '站点序号（从 1 开始，用户视角）'},
+            'activity_name': {'type': 'string', 'description': '活动名称（模糊匹配，当不知道序号时使用）'},
+            'time': {'type': 'string', 'description': '新的时间'},
+            'activity': {'type': 'string', 'description': '新的活动内容'},
+            'location': {'type': 'string', 'description': '新的地点'},
+            'cost': {'type': 'number', 'description': '新的预估花费（元）'},
+            'icon': {'type': 'string', 'description': '新的图标 emoji'},
+        },
+        title='修改行程站点', permission=Permission.WRITE_REVERSIBLE,
+        handler=_exec_update_itinerary_stop,
+    ),
+    general_tool(
+        'update_packing',
+        "更新旅行必带清单的勾选状态。用户说'充电宝准备好了'、'帮我勾掉防晒霜'时调用。",
+        {
+            'item': {'type': 'string', 'description': "清单物品名称，如 '充电宝'、'防晒霜'、'学生证（门票优惠）'、'水杯'、'零食'"},
+            'checked': {'type': 'boolean', 'description': '是否已准备好（true=已勾选，false=取消勾选）'},
+        },
+        required=['item', 'checked'],
+        title='更新旅行清单', permission=Permission.WRITE_REVERSIBLE,
+        handler=_exec_update_packing,
+    ),
+)

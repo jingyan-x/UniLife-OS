@@ -13,6 +13,7 @@
 """
 from __future__ import annotations
 
+
 import base64
 
 from modules.vision import (
@@ -27,6 +28,7 @@ from modules.schedule import get_schedule
 from modules.schedule_import import WEEKDAYS
 
 from agent.tools._validators import validate_non_empty_str
+from agent.schemas import VISION, Permission, general_tool
 
 
 # ---------------------------------------------------------------------------
@@ -50,86 +52,6 @@ def _decode_image(image_b64: str) -> bytes | str:
         return base64.b64decode(image_b64, validate=False)
     except (ValueError, TypeError, base64.binascii.Error) as e:
         return f"image_b64 解码失败：{type(e).__name__}: {e}"
-
-
-# ---------------------------------------------------------------------------
-# Schemas
-# ---------------------------------------------------------------------------
-
-SCHEMAS: list[dict] = [
-    {
-        "type": "function",
-        "function": {
-            "name": "record_expense_from_image",
-            "description": (
-                "用户上传小票/收据照片时调用。识别图中金额、商品和类别后自动记一笔消费。"
-                "返回的文本会包含识别结果和记账结果。"
-            ),
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "note": {
-                        "type": "string",
-                        "description": "可选备注，会附加在 item 名后",
-                    },
-                },
-                "required": [],
-            },
-        },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "import_courses_from_image",
-            "description": (
-                "用户上传课表截图时调用。识别图中所有课程并自动导入课表，"
-                "已存在的课程会跳过避免重复。"
-            ),
-            "parameters": {
-                "type": "object",
-                "properties": {},
-                "required": [],
-            },
-        },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "log_food_calories",
-            "description": (
-                "用户上传食物照片时调用。识别食物名并估算卡路里。"
-                "本工具只返回识别结果，不写入持久化（当前 health 模型不存食物记录）。"
-            ),
-            "parameters": {
-                "type": "object",
-                "properties": {},
-                "required": [],
-            },
-        },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "check_packing_from_image",
-            "description": (
-                "用户上传行李照片时调用。对照当前旅行计划的必带清单，"
-                "返回已带物品 / 还差物品 / 额外物品。"
-            ),
-            "parameters": {
-                "type": "object",
-                "properties": {},
-                "required": [],
-            },
-        },
-    },
-]
-
-DISPLAY_NAMES: dict[str, str] = {
-    "record_expense_from_image": "拍小票记账",
-    "import_courses_from_image": "拍课表导入",
-    "log_food_calories": "拍食物估卡路里",
-    "check_packing_from_image": "拍行李清单",
-}
 
 
 # ---------------------------------------------------------------------------
@@ -290,12 +212,33 @@ def _exec_check_packing_from_image(args: dict) -> str:
 # Register
 # ---------------------------------------------------------------------------
 
-def register(schemas: list, display_names: dict, registry: dict) -> None:
-    schemas.extend(SCHEMAS)
-    display_names.update(DISPLAY_NAMES)
-    registry.update({
-        "record_expense_from_image": _exec_record_expense_from_image,
-        "import_courses_from_image": _exec_import_courses_from_image,
-        "log_food_calories": _exec_log_food_calories,
-        "check_packing_from_image": _exec_check_packing_from_image,
-    })
+
+TOOLS = (
+    general_tool(
+        'record_expense_from_image',
+        '用户上传小票/收据照片时调用。识别图中金额、商品和类别后自动记一笔消费。返回的文本会包含识别结果和记账结果。',
+        {
+            'note': {'type': 'string', 'description': '可选备注，会附加在 item 名后'},
+        },
+        title='拍小票记账', permission=Permission.WRITE_REVERSIBLE,
+        handler=_exec_record_expense_from_image, scope=VISION, external=True,
+    ),
+    general_tool(
+        'import_courses_from_image',
+        '用户上传课表截图时调用。识别图中所有课程并自动导入课表，已存在的课程会跳过避免重复。',
+        title='拍课表导入', permission=Permission.WRITE_REVERSIBLE,
+        handler=_exec_import_courses_from_image, scope=VISION, external=True,
+    ),
+    general_tool(
+        'log_food_calories',
+        '用户上传食物照片时调用。识别食物名并估算卡路里。本工具只返回识别结果，不写入持久化（当前 health 模型不存食物记录）。',
+        title='拍食物估卡路里', permission=Permission.WRITE_REVERSIBLE,
+        handler=_exec_log_food_calories, scope=VISION, external=True,
+    ),
+    general_tool(
+        'check_packing_from_image',
+        '用户上传行李照片时调用。对照当前旅行计划的必带清单，返回已带物品 / 还差物品 / 额外物品。',
+        title='拍行李清单', permission=Permission.WRITE_REVERSIBLE,
+        handler=_exec_check_packing_from_image, scope=VISION, external=True,
+    ),
+)

@@ -84,6 +84,56 @@ def tool_results(requests):
     return [json.loads(msg["content"]) for req in requests for msg in req["messages"] if msg["role"] == "tool"]
 
 
+def test_budget_turn_rejects_nested_parameters_before_accepting_a_correction(tmp_data_file, model):
+    replies, requests = model
+    day = str(future_day(0))
+    replies.extend([[
+        call("query_month_cash_plan", balance=500, bills=[{"date": day}], expected_income=[]),
+        call("query_month_cash_plan", balance=500, bills=[{"date": day, "amount": True}], expected_income=[]),
+        call("query_month_cash_plan", balance=500, bills=[{"date": day, "amount": 20, "other": 1}], expected_income=[]),
+        call("query_month_cash_plan", balance=500, bills=[{"date": day, "amount": 20}], expected_income=[]),
+    ], "已按 20 元的账单完成试算。"])
+    settings = ModelSettings.parse("http://localhost:11434/v1", "fixture", "")
+
+    state = run_planning_task(BUDGET, {}, "有 500 元，本月固定账单 20 元。", settings)
+
+    results = [msg["content"] for msg in requests[-1]["messages"] if msg["role"] == "tool"]
+    assert len(results) == 4
+    assert "bills[0].amount" in results[0]
+    assert "bills[0].amount" in results[1]
+    assert "bills[0].other" in results[2]
+    assert json.loads(results[-1])["fixed_cents"] == 2000
+    assert state["result"]["fixed_cents"] == 2000
+
+
+def test_mcp_catalog_projects_the_tools_used_by_general_chat_and_budget(tmp_data_file, model):
+    from agent.schemas import tool_registry
+    from modules.chat_engine import chat_agent
+    from modules.persistence import get_extra_transactions
+    from modules.tools import TOOL_SCHEMAS, execute_tool
+
+    replies, requests = model
+    replies.extend([[call("record_expense", item="课本", amount=24, category="学习用品")], "已记录。",
+                    [call("query_month_cash_plan", balance=500, bills=[], expected_income=[])], "已试算。"])
+    settings = ModelSettings.parse("http://localhost:11434/v1", "fixture", "")
+    chat_agent([{"role": "user", "content": "记一笔 24 元的课本。"}], TOOL_SCHEMAS, execute_tool, settings)
+    task = run_planning_task(BUDGET, {}, "有 500 元，没有待付账单。", settings)
+
+    descriptors = tool_registry().mcp_tools()
+    by_name = {row["name"]: row for row in descriptors}
+    assert len(descriptors) == len(by_name)
+    assert {"draft_opportunity_plan", "set_submission_rules", "record_calendar_review"} <= by_name.keys()
+    for request, name in ((requests[0], "record_expense"), (requests[2], "query_month_cash_plan")):
+        wire = next(tool["function"] for tool in request["tools"] if tool["function"]["name"] == name)
+        assert by_name[name]["inputSchema"] == wire["parameters"]
+    assert by_name["record_expense"]["title"] == "记录消费"
+    assert by_name["record_expense"]["annotations"]["readOnlyHint"] is False
+    assert by_name["delete_course"]["annotations"]["destructiveHint"] is True
+    assert by_name["query_course_occurrences"]["annotations"]["readOnlyHint"] is True
+    assert [row["item"] for row in get_extra_transactions()] == ["课本"]
+    assert task["result"]["fixed_cents"] == 0
+
+
 def test_opportunity_confirmation_keeps_other_blocks_and_reschedules_linked_deadline(tmp_data_file, model):
     replies, _ = model
     day = future_day(1)

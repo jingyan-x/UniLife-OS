@@ -4,6 +4,7 @@
 """
 from __future__ import annotations
 
+
 from datetime import date
 
 from modules.schedule import get_all_courses, get_schedule
@@ -13,114 +14,7 @@ from modules.persistence import (
     delete_course as persist_delete_course,
     update_course as persist_update_course,
 )
-
-
-# ---------------------------------------------------------------------------
-# Schemas
-# ---------------------------------------------------------------------------
-
-SCHEMAS: list[dict] = [
-    {
-        "type": "function",
-        "function": {
-            "name": "query_schedule",
-            "description": "查询课表。可以指定星期几查询，也可以不指定查询整周课表。",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "day": {
-                        "type": "string",
-                        "description": "星期几，如 '周一'、'周二'。不传则查询整周。",
-                        "enum": ["周一", "周二", "周三", "周四", "周五", "周六", "周日"],
-                    },
-                    "week_of": {"type": "string", "description": "目标周内任意日期 YYYY-MM-DD。省略查询本周。"},
-                },
-                "required": [],
-            },
-        },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "add_course",
-            "description": "添加一门新课程到课表。用户说'帮我加一门课'、'周三下午有个选修课'时调用。",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "weekday": {
-                        "type": "string",
-                        "description": "星期几",
-                        "enum": ["周一", "周二", "周三", "周四", "周五", "周六", "周日"],
-                    },
-                    "time": {"type": "string", "description": "上课时间，如 '14:00-15:35'"},
-                    "course": {"type": "string", "description": "课程名称"},
-                    "location": {"type": "string", "description": "上课地点"},
-                    "teacher": {"type": "string", "description": "任课教师（可选）"},
-                    "type": {
-                        "type": "string",
-                        "description": "课程类型，默认'选修'",
-                        "enum": ["必修", "选修", "实验"],
-                    },
-                },
-                "required": ["weekday", "time", "course", "location"],
-            },
-        },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "delete_course",
-            "description": "从课表删除一门课程。用户说'帮我删掉体育课'、'这门课不上了'时调用。支持按课程 ID 或名称删除。",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "course_id": {"type": "integer", "description": "课程 ID（可选，优先使用）"},
-                    "course_name": {
-                        "type": "string",
-                        "description": "课程名称（可选，当不知道 ID 时使用，模糊匹配）",
-                    },
-                },
-                "required": [],
-            },
-        },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "update_course",
-            "description": "修改课表中一门课程的信息。用户说'线性代数换教室了'、'高数改到周二'时调用。支持按课程 ID 或名称定位。",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "course_id": {"type": "integer", "description": "课程 ID（可选，优先使用）"},
-                    "course_name": {"type": "string", "description": "课程名称（可选，当不知道 ID 时使用）"},
-                    "course": {"type": "string", "description": "新的课程名称（重命名时使用）"},
-                    "weekday": {
-                        "type": "string",
-                        "description": "新的星期几",
-                        "enum": ["周一", "周二", "周三", "周四", "周五", "周六", "周日"],
-                    },
-                    "time": {"type": "string", "description": "新的上课时间"},
-                    "location": {"type": "string", "description": "新的上课地点"},
-                    "teacher": {"type": "string", "description": "新的任课教师"},
-                    "type": {
-                        "type": "string",
-                        "description": "新的课程类型",
-                        "enum": ["必修", "选修", "实验"],
-                    },
-                },
-                "required": [],
-            },
-        },
-    },
-]
-
-DISPLAY_NAMES: dict[str, str] = {
-    "query_schedule": "查询课表",
-    "add_course": "添加课程",
-    "delete_course": "删除课程",
-    "update_course": "修改课程",
-}
+from agent.schemas import Permission, general_tool
 
 
 # ---------------------------------------------------------------------------
@@ -275,12 +169,61 @@ def _exec_update_course(args: dict) -> str:
 # Register
 # ---------------------------------------------------------------------------
 
-def register(schemas: list, display_names: dict, registry: dict) -> None:
-    schemas.extend(SCHEMAS)
-    display_names.update(DISPLAY_NAMES)
-    registry.update({
-        "query_schedule": _exec_query_schedule,
-        "add_course": _exec_add_course,
-        "delete_course": _exec_delete_course,
-        "update_course": _exec_update_course,
-    })
+
+TOOLS = (
+    general_tool(
+        'query_schedule',
+        '查询课表。可以指定星期几查询，也可以不指定查询整周课表。',
+        {
+            'day': {
+                'type': 'string',
+                'description': "星期几，如 '周一'、'周二'。不传则查询整周。",
+                'enum': ['周一', '周二', '周三', '周四', '周五', '周六', '周日'],
+            },
+            'week_of': {'type': 'string', 'description': '目标周内任意日期 YYYY-MM-DD。省略查询本周。'},
+        },
+        title='查询课表', permission=Permission.WRITE_REVERSIBLE,
+        handler=_exec_query_schedule,
+    ),
+    general_tool(
+        'add_course',
+        "添加一门新课程到课表。用户说'帮我加一门课'、'周三下午有个选修课'时调用。",
+        {
+            'weekday': {'type': 'string', 'description': '星期几', 'enum': ['周一', '周二', '周三', '周四', '周五', '周六', '周日']},
+            'time': {'type': 'string', 'description': "上课时间，如 '14:00-15:35'"},
+            'course': {'type': 'string', 'description': '课程名称'},
+            'location': {'type': 'string', 'description': '上课地点'},
+            'teacher': {'type': 'string', 'description': '任课教师（可选）'},
+            'type': {'type': 'string', 'description': "课程类型，默认'选修'", 'enum': ['必修', '选修', '实验']},
+        },
+        required=['weekday', 'time', 'course', 'location'],
+        title='添加课程', permission=Permission.WRITE_REVERSIBLE,
+        handler=_exec_add_course,
+    ),
+    general_tool(
+        'delete_course',
+        "从课表删除一门课程。用户说'帮我删掉体育课'、'这门课不上了'时调用。支持按课程 ID 或名称删除。",
+        {
+            'course_id': {'type': 'integer', 'description': '课程 ID（可选，优先使用）'},
+            'course_name': {'type': 'string', 'description': '课程名称（可选，当不知道 ID 时使用，模糊匹配）'},
+        },
+        title='删除课程', permission=Permission.WRITE_CRITICAL,
+        handler=_exec_delete_course,
+    ),
+    general_tool(
+        'update_course',
+        "修改课表中一门课程的信息。用户说'线性代数换教室了'、'高数改到周二'时调用。支持按课程 ID 或名称定位。",
+        {
+            'course_id': {'type': 'integer', 'description': '课程 ID（可选，优先使用）'},
+            'course_name': {'type': 'string', 'description': '课程名称（可选，当不知道 ID 时使用）'},
+            'course': {'type': 'string', 'description': '新的课程名称（重命名时使用）'},
+            'weekday': {'type': 'string', 'description': '新的星期几', 'enum': ['周一', '周二', '周三', '周四', '周五', '周六', '周日']},
+            'time': {'type': 'string', 'description': '新的上课时间'},
+            'location': {'type': 'string', 'description': '新的上课地点'},
+            'teacher': {'type': 'string', 'description': '新的任课教师'},
+            'type': {'type': 'string', 'description': '新的课程类型', 'enum': ['必修', '选修', '实验']},
+        },
+        title='修改课程', permission=Permission.WRITE_REVERSIBLE,
+        handler=_exec_update_course,
+    ),
+)

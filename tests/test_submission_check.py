@@ -180,6 +180,7 @@ def test_agent_preflight_resumes_rechecks_and_commits_only_after_confirmation(tm
         ]
         if step == 0:
             return [tool("query_requirement_source", source_id=source),
+                    tool("set_submission_rules", source_id=source, rules=[{**rules[0], "kind": "未知规则"}]),
                     tool("set_submission_rules", source_id=source, rules=[{**rules[0], "evidence": "Fake quote."}])]
         if step == 1:
             return [tool("set_submission_rules", source_id=source, rules=rules), tool("query_submission_check")]
@@ -289,6 +290,7 @@ def test_agent_preflight_resumes_rechecks_and_commits_only_after_confirmation(tm
     assert all("final-secret.pdf" not in json.dumps(request) and "support-secret.zip" not in json.dumps(request)
                for request in calls)
     errors = [message["content"] for request in calls for message in request["messages"] if message["role"] == "tool"]
+    assert any("rules[0].kind" in content for content in errors)
     assert any("逐字" in content for content in errors)
     assert any("未开放" in content for content in errors)
 

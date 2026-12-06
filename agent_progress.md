@@ -1,5 +1,12 @@
 # UniLife OS 接手记录
 
+## 2026-12-06 · P1-01 完成
+
+- 通用、视觉、规划、提交检查和公告工具共 50 项，全部通过 [同一注册表](agent/schemas.py) 绑定输入 Schema、处理器、作用范围和权限元数据。对话请求和 MCP descriptor 都从这个定义投影。保留通用工具的 29 个名称、顺序、描述和原有字段契约。
+- 先写验收并确认失败。原预算工具对嵌套错误不能指出具体字段，模型也没有统一的 MCP catalogue 可用。修复后用真实任务入口验证缺字段、布尔值冒充数字、未知成员、嵌套枚举与合法修正，另对照模型实际收到的 OpenAI 参数和 MCP `inputSchema`。50 份 MCP 输入 Schema 通过 Draft 2020-12 元 Schema 检查。 [注册与预算验收](tests/test_planning_tasks.py) · [提交任务验收](tests/test_submission_check.py)
+- 最终 `python scripts/verify_baseline.py` 五个页签冒烟通过。pytest 收集 141 项，140 项通过，1 项仍因缺浏览器二进制跳过。通用聊天和专项任务继续使用原来的写入及确认流程。MCP 注解只描述当前行为，共用提醒扫描的通用查询保守标为可写，真正的执行权限门禁归 `P1-03`。
+- [路线图](features_roadmap.json) 只将 `P1-01` 标记为通过。后续接力项为 `P1-02`。
+
 ## 2026-12-06 · Phase 0 完成
 
 - 从干净的 `main` 开始，审计基线 `e0eb59c37468f9a1ffac370521a52bd9ee8c5fd8`。127 个跟踪路径按执行、业务与 UI、文档与测试分工通读或验证格式。在审计报告中保留逐文件范围、缺陷账本及验证边界。 [审计报告](docs/AUDIT_REPORT.md)
@@ -11,5 +18,5 @@
 ## 下次从这里开始
 
 1. 读这份记录、`git log -5` 和 [路线图](features_roadmap.json)，先运行 `python scripts/verify_baseline.py`，区分既有跳过与新增回归。
-2. 本轮汇报后，从 `P1-01` 开始，先写通用与专项工具注册、嵌套 Schema 校验和 MCP descriptor 投影的验收测试。读取 [`agent/__init__.py`](agent/__init__.py)、[`agent/harness.py`](agent/harness.py)、[`agent/planning_tasks.py`](agent/planning_tasks.py)、[`agent/submission_task.py`](agent/submission_task.py) 和 [`agent/opportunity_tools.py`](agent/opportunity_tools.py)。保留专用入口已有的确认和业务行为。
-3. 只处理这一项。单项与基线验收通过后，把该项改为 `passes: true`，在此记录改动、测试结果和下一项，再形成原子化提交。 [Anthropic 长时程工程方法](https://www.anthropic.com/research/effective-harnesses-for-long-running-agents)
+2. 从 `P1-02` 开始，先验收按任务、状态和附件披露工具的行为。以 [`agent/schemas.py`](agent/schemas.py) 的注册表为唯一工具来源，对照 [`ui/chat.py`](ui/chat.py) 和 [`agent/planning_tasks.py`](agent/planning_tasks.py) 的现有入口。保留明确的任务选择和已验证的确认流程。
+3. 只处理这一项。单项与基线验收通过后，在路线图标记通过，在此记录改动、测试结果和下一项，再单独提交。 [Anthropic 长时程工程方法](https://www.anthropic.com/research/effective-harnesses-for-long-running-agents)

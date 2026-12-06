@@ -1,15 +1,24 @@
-"""Shared tool schemas, dialogue projection and optimistic task revisions."""
+"""Bind tool definitions to a task turn and persist its dialogue revision."""
 import json
 from uuid import uuid4
 
 from modules.chat_engine import chat_agent
 
 
-def tool_schema(name, description, properties=None, required=()):
-    return {"type": "function", "function": {
-        "name": name, "description": description,
-        "parameters": {"type": "object", "properties": properties or {}, "required": list(required)},
-    }}
+def bind_tools(tools, context):
+    active = {definition.name: definition for definition in tools}
+
+    def execute(name, args):
+        definition = active.get(name)
+        if definition is None:
+            return "当前任务未开放此工具。"
+        try:
+            result = definition.invoke(args, context)
+        except ValueError as exc:
+            result = {"status": "needs_input", "detail": str(exc)}
+        return result if isinstance(result, str) else json.dumps(result, ensure_ascii=False)
+
+    return [definition.openai() for definition in active.values()], execute
 
 
 def new_task() -> dict:

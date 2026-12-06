@@ -9,7 +9,7 @@
       "以 MCP inputSchema 与工具注解的固定样例验证投影，运行嵌套必填、枚举和类型校验测试。",
       "运行现有工具、Mock 供应商和专项页面回归。"
     ],
-    "passes": false
+    "passes": true
   },
   {
     "id": "P1-02",

@@ -2,7 +2,7 @@
 from dataclasses import asdict
 from datetime import date, timedelta
 
-from agent.task_runtime import tool_schema
+from agent.schemas import Permission, tool
 from modules.campus_planning import (
     BUSY, CAMPUSES, SLOT_FORMAT, WALK_SPANS, estimated_walk, next_course, plan_arrival,
     propose_poll, read_invitation, slot_availability, tally_replies,
@@ -12,29 +12,7 @@ from modules.course_changes import campus_time, find_occurrences, preview_course
 TEXT = {"type": "string"}
 INT = {"type": "integer"}
 NUMBER = {"type": "number"}
-
-GROUP_TOOLS = [
-    tool_schema("draft_invitation", "找发起人的课表空档并生成待确认的邀约。invitees 只数其他组员。",
-                {"title": TEXT, "minutes": INT, "first": TEXT, "last": TEXT, "from_hour": INT,
-                 "to_hour": INT, "invitees": INT, "travel_buffer": INT},
-                ("title", "minutes", "first", "last", "from_hour", "to_hour", "invitees")),
-    tool_schema("query_group_votes", "查看已发送的回填数量、各时段状态和全员可用的候选。"),
-    tool_schema("draft_meeting", "从全员均可参加的候选中选择 slot（从 1 开始），供用户确认导出日历。",
-                {"slot": INT}, ("slot",)),
-]
-ARRIVAL_TOOLS = [
-    tool_schema("query_course_occurrences", "查询指定日期的课次，date 使用 YYYY-MM-DD。",
-                {"date": TEXT}, ("date",)),
-    tool_schema("query_arrival", "核算赶路。指定 deadline，或默认查下一节课。跨校区请给实际交通总分钟。"
-                "本校区步行用 campus（名称见上下文）或 area（万平方米），span 见上下文。",
-                {"start": TEXT, "deadline": TEXT, "campus": TEXT, "area": NUMBER, "span": TEXT,
-                 "measured_minutes": INT, "activity": INT, "buffer": INT, "round_trip": {"type": "boolean"}}),
-    tool_schema("draft_course_change", "用唯一旧课次 ID 草拟单次调课。evidence 须原样引用用户给出的通知。"
-                "通知限定组别时填 notice_group，并向用户获取 student_group，两个值不要猜测。",
-                {"course_id": INT, "old_date": TEXT, "new_start": TEXT, "minutes": INT, "location": TEXT,
-                 "evidence": TEXT, "notice_group": TEXT, "student_group": TEXT},
-                ("course_id", "old_date", "new_start", "minutes", "location", "evidence")),
-]
+GROUP, COURSE = "约时间", "调课与赶路"
 
 
 def iso_day(value: str) -> date:
@@ -79,31 +57,39 @@ def meeting_details(task: dict, slot: int, now, courses=None) -> dict:
             "organizer": row["organizer"], "invitation": task["invitation"]["code"]}
 
 
-def group_action(name, args, task, now, stage):
-    if name == "query_group_votes":
-        return group_status(task)
-    if name == "draft_meeting":
-        return stage("meeting", meeting_details(task, args["slot"], now))
+def _query_group_votes(_args, turn):
+    return group_status(turn.task)
+
+
+def _draft_meeting(args, turn):
+    return turn.stage("meeting", meeting_details(turn.task, args["slot"], turn.now))
+
+
+def _draft_invitation(args, turn):
     if not 1 <= args["invitees"] <= 20:
         raise ValueError("请输入 1–20 位需要回填的其他组员。")
     buffer = args.get("travel_buffer", 10)
     poll = propose_poll(args["title"], args["minutes"], iso_day(args["first"]), iso_day(args["last"]),
-                        args["from_hour"], args["to_hour"], now, buffer)
-    return stage("invitation", {"code": poll.invitation(), "invitees": args["invitees"],
-                                "title": poll.title, "minutes": poll.minutes, "travel_buffer": buffer,
-                                "slots": [start.strftime(SLOT_FORMAT) for start in poll.starts]})
+                        args["from_hour"], args["to_hour"], turn.now, buffer)
+    return turn.stage("invitation", {"code": poll.invitation(), "invitees": args["invitees"],
+                                     "title": poll.title, "minutes": poll.minutes, "travel_buffer": buffer,
+                                     "slots": [start.strftime(SLOT_FORMAT) for start in poll.starts]})
 
 
-def course_action(name, args, task, now, stage, prompt):
-    if name == "query_course_occurrences":
-        return {"date": args["date"], "courses": find_occurrences(iso_day(args["date"]))[:20]}
-    if name == "query_arrival":
-        result = _arrival(args, now)
-        task["result"] = result
-        return result
+def _query_course_occurrences(args, _turn):
+    return {"date": args["date"], "courses": find_occurrences(iso_day(args["date"]))[:20]}
+
+
+def _query_arrival(args, turn):
+    result = _arrival(args, turn.now)
+    turn.task["result"] = result
+    return result
+
+
+def _draft_course_change(args, turn):
     quote = args["evidence"].strip()
     if not quote or len(quote) > 500 or not any(
-        quote in line for line in [prompt, *(entry["content"] for entry in task["dialogue"] if entry["role"] == "user")]
+        quote in line for line in [turn.prompt, *(entry["content"] for entry in turn.task["dialogue"] if entry["role"] == "user")]
     ):
         raise ValueError("evidence 须逐字引用用户贴出的原通知，最长 500 字。")
     notice_group, own_group = args.get("notice_group", "").strip(), args.get("student_group", "").strip()
@@ -113,7 +99,7 @@ def course_action(name, args, task, now, stage, prompt):
         return {"status": "not_applicable", "notice_group": notice_group, "student_group": own_group}
     move = preview_course_change(args["course_id"], iso_day(args["old_date"]), campus_time(args["new_start"]),
                                  args["minutes"], args["location"])
-    return stage("course", {"move": move, "evidence": quote, "group": notice_group})
+    return turn.stage("course", {"move": move, "evidence": quote, "group": notice_group})
 
 
 def _arrival(args: dict, now) -> dict:
@@ -151,3 +137,30 @@ def _arrival(args: dict, now) -> dict:
               for key, value in asdict(plan_arrival(start, stop, walk, activity, buffer)).items()}
     return {"kind": "arrival", **result, "walk": list(walk), "deadline": stop.strftime(SLOT_FORMAT),
             "course": course[0] if course else "", "basis": basis, "source": link, "activity": activity, "buffer": buffer}
+
+
+TOOLS = (
+    tool("draft_invitation", "找发起人的课表空档并生成待确认的邀约。invitees 只数其他组员。",
+         {"title": TEXT, "minutes": INT, "first": TEXT, "last": TEXT, "from_hour": INT,
+          "to_hour": INT, "invitees": INT, "travel_buffer": INT},
+         ("title", "minutes", "first", "last", "from_hour", "to_hour", "invitees"),
+         title="草拟邀约", scope=GROUP, permission=Permission.WRITE_REVERSIBLE, handler=_draft_invitation),
+    tool("query_group_votes", "查看已发送的回填数量、各时段状态和全员可用的候选。",
+         title="查询组会回填", scope=GROUP, permission=Permission.READ_ONLY, handler=_query_group_votes),
+    tool("draft_meeting", "从全员均可参加的候选中选择 slot（从 1 开始），供用户确认导出日历。",
+         {"slot": INT}, ("slot",),
+         title="草拟会面", scope=GROUP, permission=Permission.WRITE_REVERSIBLE, handler=_draft_meeting),
+    tool("query_course_occurrences", "查询指定日期的课次，date 使用 YYYY-MM-DD。", {"date": TEXT}, ("date",),
+         title="查询指定日期课次", scope=COURSE, permission=Permission.READ_ONLY, handler=_query_course_occurrences),
+    tool("query_arrival", "核算赶路。指定 deadline，或默认查下一节课。跨校区请给实际交通总分钟。"
+         "本校区步行用 campus（名称见上下文）或 area（万平方米），span 见上下文。",
+         {"start": TEXT, "deadline": TEXT, "campus": TEXT, "area": NUMBER, "span": TEXT, "measured_minutes": INT,
+          "activity": INT, "buffer": INT, "round_trip": {"type": "boolean"}},
+         title="试算赶路", scope=COURSE, permission=Permission.WRITE_REVERSIBLE, handler=_query_arrival),
+    tool("draft_course_change", "用唯一旧课次 ID 草拟单次调课。evidence 须原样引用用户给出的通知。"
+         "通知限定组别时填 notice_group，并向用户获取 student_group，两个值不要猜测。",
+         {"course_id": INT, "old_date": TEXT, "new_start": TEXT, "minutes": INT, "location": TEXT, "evidence": TEXT,
+          "notice_group": TEXT, "student_group": TEXT},
+         ("course_id", "old_date", "new_start", "minutes", "location", "evidence"),
+         title="草拟单次调课", scope=COURSE, permission=Permission.WRITE_REVERSIBLE, handler=_draft_course_change),
+)

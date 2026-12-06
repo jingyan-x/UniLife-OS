@@ -5,9 +5,10 @@ import io
 
 import streamlit as st
 
+from agent.schemas import GENERAL, VISION, tool_registry
 from modules.chat_engine import chat_agent
 from modules.persistence import clear_chat_history, load_chat_snapshot, save_chat_history
-from modules.tools import TOOL_DISPLAY_NAMES, TOOL_SCHEMAS, execute_tool
+from modules.tools import TOOL_DISPLAY_NAMES, execute_tool
 from modules.vision import using_vision_settings
 from prompts.system_prompt import build_system_prompt
 from ui.components import ICON_SPARKLES, generate_welcome, render_section_heading, toast_and_rerun
@@ -15,13 +16,6 @@ from ui.model_settings import active_chat_settings, active_vision_settings, rend
 
 _AVATAR_USER = "🧑‍🎓"
 _AVATAR_ASSISTANT = "🎓"
-
-_VISION_TOOL_NAMES = {
-    "record_expense_from_image",
-    "import_courses_from_image",
-    "log_food_calories",
-    "check_packing_from_image",
-}
 
 _IMAGE_HINT = (
     "\n\n[系统消息：用户已上传图片。请根据用户文字判断：拍小票→record_expense_from_image，"
@@ -119,11 +113,13 @@ def _handle_user_prompt(prompt: str, chat_container, messages: list[dict], revis
         if i == last_idx and msg["role"] == "user" and pending_b64:
             content += _IMAGE_HINT
         full_messages.append({"role": msg["role"], "content": content})
-    schemas = [schema for schema in TOOL_SCHEMAS
-               if pending_b64 or schema["function"]["name"] not in _VISION_TOOL_NAMES]
+    scopes = (GENERAL, VISION) if pending_b64 else (GENERAL,)
+    tools = tool_registry().select(*scopes)
+    schemas = [definition.openai() for definition in tools]
+    image_tools = {definition.name for definition in tools if definition.scope == VISION}
 
     def _exec_with_image(name: str, args: dict) -> str:
-        if name in _VISION_TOOL_NAMES:
+        if name in image_tools:
             args = {**args, "image_b64": pending_b64}
         return execute_tool(name, args)
 

@@ -1,6 +1,7 @@
 """Finance tools over the same ledger used by the dashboard."""
 from __future__ import annotations
 
+
 from datetime import date
 import re
 
@@ -9,87 +10,7 @@ from modules.finance import (
     EXPENSE, EXPENSE_CATEGORIES, INCOME, INCOME_CATEGORIES, get_finance, local_today, save_transaction,
     set_monthly_budget,
 )
-
-
-SCHEMAS: list[dict] = [
-    {
-        "type": "function",
-        "function": {
-            "name": "query_finance",
-            "description": "查询指定月份的收入、支出、预算和最近流水。未指定时查当前月。",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "month": {"type": "string", "description": "可选月份 YYYY-MM"},
-                    "category": {
-                        "type": "string",
-                        "description": "可选，筛选特定消费类别，如 '餐饮'、'交通'、'购物'、'学习用品'、'娱乐'、'其他'。",
-                    }
-                },
-                "required": [],
-            },
-        },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "record_expense",
-            "description": "记录一笔新的消费。用户告诉你花了什么、多少钱时调用此工具。",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "item": {"type": "string", "description": "消费项目名称，如 '奶茶'、'教材'"},
-                    "amount": {"type": "number", "description": "消费金额（元）"},
-                    "category": {
-                        "type": "string",
-                        "description": "消费类别",
-                        "enum": list(EXPENSE_CATEGORIES),
-                    },
-                    "date": {"type": "string", "description": "可选，记账日期 YYYY-MM-DD"},
-                    "note": {"type": "string", "description": "可选备注"},
-                },
-                "required": ["item", "amount", "category"],
-            },
-        },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "record_income",
-            "description": "记录生活费、兼职、助学金、报销等收入。",
-            "parameters": {"type": "object", "properties": {
-                "item": {"type": "string", "description": "收入项目"},
-                "amount": {"type": "number", "description": "收入金额（元）"},
-                "category": {"type": "string", "enum": list(INCOME_CATEGORIES), "description": "收入分类"},
-                "date": {"type": "string", "description": "可选日期 YYYY-MM-DD"},
-                "note": {"type": "string", "description": "可选备注"},
-            }, "required": ["item", "amount", "category"]},
-        },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "set_budget",
-            "description": "设置某月总支出预算，或指定支出分类的预算。",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "amount": {"type": "number", "description": "预算金额（元）"},
-                    "month": {"type": "string", "description": "可选月份 YYYY-MM，默认为本月"},
-                    "category": {"type": "string", "description": "可选支出分类，省略则设置总预算"},
-                },
-                "required": ["amount"],
-            },
-        },
-    },
-]
-
-DISPLAY_NAMES: dict[str, str] = {
-    "query_finance": "查询财务数据",
-    "record_expense": "记录消费",
-    "record_income": "记录收入",
-    "set_budget": "设置预算",
-}
+from agent.schemas import Permission, general_tool
 
 
 def _month(value: str | None) -> date:
@@ -176,12 +97,55 @@ def _exec_set_budget(args: dict) -> str:
     return f"已将 {month:%Y-%m} {category or '总'}预算设置为 ¥{amount:.2f}。"
 
 
-def register(schemas: list, display_names: dict, registry: dict) -> None:
-    schemas.extend(SCHEMAS)
-    display_names.update(DISPLAY_NAMES)
-    registry.update({
-        "query_finance": _exec_query_finance,
-        "record_expense": _exec_record_expense,
-        "record_income": _exec_record_income,
-        "set_budget": _exec_set_budget,
-    })
+TOOLS = (
+    general_tool(
+        'query_finance',
+        '查询指定月份的收入、支出、预算和最近流水。未指定时查当前月。',
+        {
+            'month': {'type': 'string', 'description': '可选月份 YYYY-MM'},
+            'category': {'type': 'string', 'description': "可选，筛选特定消费类别，如 '餐饮'、'交通'、'购物'、'学习用品'、'娱乐'、'其他'。"},
+        },
+        title='查询财务数据', permission=Permission.WRITE_REVERSIBLE,
+        handler=_exec_query_finance,
+    ),
+    general_tool(
+        'record_expense',
+        '记录一笔新的消费。用户告诉你花了什么、多少钱时调用此工具。',
+        {
+            'item': {'type': 'string', 'description': "消费项目名称，如 '奶茶'、'教材'"},
+            'amount': {'type': 'number', 'description': '消费金额（元）'},
+            'category': {'type': 'string', 'description': '消费类别', 'enum': list(EXPENSE_CATEGORIES)},
+            'date': {'type': 'string', 'description': '可选，记账日期 YYYY-MM-DD'},
+            'note': {'type': 'string', 'description': '可选备注'},
+        },
+        required=['item', 'amount', 'category'],
+        title='记录消费', permission=Permission.WRITE_REVERSIBLE,
+        handler=_exec_record_expense,
+    ),
+    general_tool(
+        'record_income',
+        '记录生活费、兼职、助学金、报销等收入。',
+        {
+            'item': {'type': 'string', 'description': '收入项目'},
+            'amount': {'type': 'number', 'description': '收入金额（元）'},
+            'category': {'type': 'string', 'enum': list(INCOME_CATEGORIES), 'description': '收入分类'},
+            'date': {'type': 'string', 'description': '可选日期 YYYY-MM-DD'},
+            'note': {'type': 'string', 'description': '可选备注'},
+        },
+        required=['item', 'amount', 'category'],
+        title='记录收入', permission=Permission.WRITE_REVERSIBLE,
+        handler=_exec_record_income,
+    ),
+    general_tool(
+        'set_budget',
+        '设置某月总支出预算，或指定支出分类的预算。',
+        {
+            'amount': {'type': 'number', 'description': '预算金额（元）'},
+            'month': {'type': 'string', 'description': '可选月份 YYYY-MM，默认为本月'},
+            'category': {'type': 'string', 'description': '可选支出分类，省略则设置总预算'},
+        },
+        required=['amount'],
+        title='设置预算', permission=Permission.WRITE_REVERSIBLE,
+        handler=_exec_set_budget,
+    ),
+)
