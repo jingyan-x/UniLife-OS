@@ -1,148 +1,136 @@
-# UniLife OS
+<p align="center">简体中文 | <a href="README_EN.md">English</a></p>
 
-[English](README.en.md) · [产品演示](#产品演示) · [功能总览](#功能总览) · [Agent 架构](#agent-怎么工作) · [关键算法](#几个值得看的算法) · [在本机试一下](#在本机试一下)
+<h1 align="center">UniLife-OS</h1>
+<p align="center"><strong>告诉它「周三晚上要训练」，点一下「记住」，下次排计划时那晚就给你留着。</strong></p>
+<p align="center">
+<img alt="Python 3.10+" src="https://img.shields.io/badge/Python-3.10%2B-586954?style=flat">
+<img alt="FastAPI" src="https://img.shields.io/badge/FastAPI-0.115%2B-586954?style=flat">
+<img alt="Pydantic AI" src="https://img.shields.io/badge/Pydantic%20AI-1.x-586954?style=flat">
+<img alt="React 18" src="https://img.shields.io/badge/React-18-586954?style=flat">
+<img alt="Tauri 2.0" src="https://img.shields.io/badge/Tauri-2.0-586954?style=flat">
+<a href="LICENSE"><img alt="Apache License 2.0" src="https://img.shields.io/badge/License-Apache%202.0-832e30?style=flat"></a>
+</p>
+<p align="center"><a href="docs/assets/hero-workbench.png"><img src="docs/assets/hero-workbench.png" width="900" alt="UniLife 校园工作台，主区试算新增课程，右侧对话保留训练偏好"></a></p>
+<p align="center">平时可以随手聊，需要办事时，助手能查课表、改日程、填文件，并把执行回执留在原会话。</p>
 
-> 「主办方周五才截止，学院周三就收材料。我这周还有实验，来得及报名吗？」
+## 一条通知，三种做法
 
-UniLife OS 是我们做的校园 Agent，在自己的电脑上运行。把通知贴给它，它会找出你最先要做的那一步，看看课表里还能挪出多少时间，再给你一份可以确认的安排。平时查教室、记账、约组会和排训练，也都在这个工作台里。
+报名截止写在群里，课表在教务，证明在文件夹，最容易漏的是提交前还要去学院盖章。
 
-## 产品演示
+| 传统校园软件 | 普通 AI 聊天框 | UniLife-OS · True Agent OS |
+| --- | --- | --- |
+| 进教务查课，再去待办里找时间 | 解释通知，列出建议日期 | 核对通知依据，把盖章和提交按依赖关系写入待办 |
+| 下次填表时再去找附件 | 起草答案，由你逐格粘贴 | 从本机材料匹配字段，预览后导出成品 |
 
-### 这件事，我接得下来吗？
+## 工作台能替你办什么
 
-带上通知和预计准备时长。UniLife 会把**校内审核**和**正式提交**分开，标出日期依据，再避开课表、已确认的组会和训练，为你找一段连续时间。点一次确认，准备时段和报名待办就一起保存。
+<table>
+<tr>
+<td width="38%"><strong>把教务课表带进来</strong><br><br>教室一换就要改日历，深圳理工大学（SUAT）的学生装好扩展并用默认浏览器登录教务后，点「导入教务信息」即可同步所选课表、考试和成绩摘录，重复刷新会识别已有时段。</td>
+<td width="62%"><a href="docs/assets/onboarding-suat.png"><img src="docs/assets/onboarding-suat.png" alt="模型平台与空白密钥栏；SUAT 教务同步和首次安装扩展引导"></a></td>
+</tr>
+<tr>
+<td width="38%"><strong>让日程记住周三晚上</strong><br><br>「我周三晚上要训练」容易淹没在聊天记录里，助手把它提成一张记忆卡，你点「记住」，周历就会预留这段时间，后续排程会避开它。</td>
+<td width="62%"><a href="docs/assets/chat-memory-sync.png"><img src="docs/assets/chat-memory-sync.png" alt="聊天中的训练偏好候选与确认后周三晚的固定安排"></a></td>
+</tr>
+<tr>
+<td width="38%"><strong>把盖章排在截止之前</strong><br><br>报名通知里一句“提交前需学院盖章”容易漏掉，助手会按个人资料筛选通知，引用原文倒推办理日期，经你确认后把盖章列为提交的前置任务。</td>
+<td width="62%"><a href="docs/assets/notice-hitl.png"><img src="docs/assets/notice-hitl.png" alt="创新基金通知中的盖章依据，以及办理日期和提交截止的审批卡"></a></td>
+</tr>
+<tr>
+<td width="38%"><strong>看看这周还接不接得下</strong><br><br>想再选一门课时，先试算它会占多少时间（图中每周自习从 85.5 降到 80.5 小时），遇到逾期待办也能按精力预算预览重排，确认后再改日程。</td>
+<td width="62%"><a href="docs/assets/energy-whatif.png"><img src="docs/assets/energy-whatif.png" alt="负载推演结果，自习余量从 85.5 降到 80.5 小时，高负荷天数从 0 变为 4"></a></td>
+</tr>
+<tr>
+<td width="38%"><strong>用自己的材料填表</strong><br><br>又要填同一份经历时，上传证明和 Word 或 Excel 模板，助手核对字段来源与缺件，你确认映射和附件名后，就能下载填好的申报包。</td>
+<td width="62%"><a href="docs/assets/assets-form-fill.png"><img src="docs/assets/assets-form-fill.png" alt="志愿证明资产、申请人字段映射和 ZIP 导出前的附件预览"></a></td>
+</tr>
+</table>
 
-![报名试算预览显示准备时段、校内审核、正式截止及确认按钮](docs/screenshots/opportunity-plan-demo.webp)
+图中均为真实工作台和虚构学生数据，模型回复由本地测试模型提供。并排细节来自对应操作步骤，点图可放大。聊天还可记账、记运动与睡眠、汇总组会回填码，以及检查提交文件的 PDF 页数和可能泄露的姓名、学号。 [聊天任务清单](docs/chat-harness.md)
 
-*示例通知和课表，画面由应用实际试算。*
+## 底层怎么工作
 
-关联的截止提前后，可以回到这份计划再算一次。原来的准备时段够用就保留，时间不够会告诉你还剩多少。再次确认，改的是原来的待办。
+**Agent = Model + Harness.** 模型提出做法，工具按真实数据计算，Harness 管理工具权限、审批与回执。
 
-### 报名日期还没出，能先盯着吗？
-
-想报下一届数模，官方还没给日期，可以先关注组委会。配好模型和搜索后，应用打开时会去看官网有没有新公告。公布日期或改期后，原文和时间变化都会摆出来，你确认后就能导出到日历。学校单独发在企业微信里的通知，也可以贴进来核对。
-
-### 交之前检查一下
-
-> 「老师说报告最多两页。你帮我看看，这两个文件还差什么？」
-
-这次查出 PDF 多了一页，支撑材料的 ZIP 里少了 `README.md`。每条结果旁边都能看到要求原文，下面有一条等你确认的修改待办。
-
-![材料检查结果显示 PDF 超页、ZIP 缺件、对应的原文以及待确认的修改待办](docs/screenshots/submission-demo.webp)
-
-*示例用三页 PDF 和一个缺件的 ZIP。模型调用使用本地模拟，文件由应用实际检查。*
-
-老师发的是截图或 PDF，也能用来提取要求。遇到匿名评审，还可以查 PDF 里可能露出来的姓名和学号。只改了主报告的话，换回去接着查就行。即使文件名相同，UniLife 也会按内容识别新版本，复用没变的支撑材料结果。
-
-### 我们四个人什么时候都空？
-
-先用自己的课表筛出几个时段，再把邀约码发给组员。回填码只带这次的选择和编号，课表留在各自的电脑上。页面会显示还差几份回填，要是有大家都能来的时段，点确认就能下载日历。
-
-### 把自己的课表带进来
-
-深理工同学可以在平时用的 Chrome 或 Edge 里登录教务，从个人课表页同步。有课表文件的话，导入 CSV、Excel 或日历都行。单双周和指定日期会一起带进来，约组会、排训练和试算报名时用的都是这份课表。 [导入和浏览器扩展](docs/使用指南.md#导入课表)
-
-### B 组改课了，我还赶得上吗？
-
-群里说「B 组这周改到周五」。贴出通知，核对组别、原课次和新教室，确认后只更新那一节课。如果还要去趟办公室，UniLife 可以根据校区大小估个步行范围，再按办事时间和预留算出最晚几点走。走过这条路的话，也可以直接填实测时间。
-
-### 手上还有 500 块，能撑到月底吗？
-
-周四要交电费，兼职的钱周末才到。把几笔账的日期和金额告诉 UniLife，它会分别算这笔钱到账和没到账两种情况下每天能花多少。要是有一笔账单会先付不上，也能看到会卡在哪天。
-
-### 下周想练三次，怎么排？
-
-说一下平时怎么练、手头有什么器材，UniLife 就能结合课表安排训练。有需要的话，可以在本机填身高、体重和活动量等信息，估一下每天吃多少能维持体重。你定好每天的目标，UniLife 再分到三餐，确认后一起存下来。
-
-| 手机上的账本 | 手机上的训练 |
-| --- | --- |
-| <img src="docs/screenshots/ledger-demo.webp" width="300" alt="手机上的财务账本，显示收入、支出、净额和剩余预算"> | <img src="docs/screenshots/training-demo.webp" width="300" alt="手机上的运动训练页，显示训练次数、时长和距离"> |
-
-## 功能总览
-
-![UniLife OS 的完整工作台，显示今日课表、待办、预算、健康记录和 Agent 入口](docs/screenshots/workspace-demo.webp)
-
-*截图使用示例课表、待办和金额。*
-
-| 平时遇到的事 | UniLife 里可以怎么做 |
-| --- | --- |
-| 查课表、看考试 | 看当天和每周课程、近期考试倒计时。支持表格或日历导入、单双周和单次调课。深理工的课表也可以从教务同步。 |
-| 跟进赛事、考试和学术征稿 | 在「机会日历」选关注方向，读官方公告，或上传企业微信通知。也可以先关注尚未公布日期的事项。配置模型和 Tavily 后，打开应用即可跟踪新公告和改期。确认日期后可导出 `.ics`。 |
-| 判断要不要接下一件事 | 在「接得下来吗」带上通知和准备时长，试算一周内的可用时段。确认后保存准备与检查时段、前置步骤和截止待办。关联的日历截止变动后，可以重新试算。 |
-| 交作业或比赛材料 | 读老师发的截图、PDF 或文字，核对成品的页数、文件名、ZIP 缺件和姓名学号。发现的问题能草拟成待办。 |
-| 约组会、估算赶路 | 按课表找候选时间，收组员的回填码，确认会面后导出日历。知道下一节课在哪里，就能估最晚几点出发。 |
-| 记账、算生活费 | 补记和编辑收支，导入导出 CSV，设置每月和分类预算。月底紧张时，带上待付账单和预计收入试算。 |
-| 训练、三餐和健康打卡 | 记每次训练的时长和距离，补录步数、睡眠、喝水和心情。也可以按课表排训练，按每日目标分配三餐热量。 |
-| 管待办、看提醒 | 添加有截止日期的待办，做完了在侧栏勾一下。到期、预算和健康提醒都能单独查看或标为已读。 |
-| 安排旅行 | 整理行程站点和打包清单，附上地点和费用。行前可以逐项勾选，或从行李照片辅助核对。 |
-| 用自己的模型 | 通用对话能查记录，也能按请求调用工具。对话和图片识别模型分别配置，可用照片读小票、导课表或估算食物热量。 |
-
-## Agent 怎么工作
-
-以「接得下来吗」为例。模型读公告，找出还缺的信息，再决定查什么。应用负责算空档，确认时用最新记录复核。
+**系统架构**
 
 ```mermaid
-flowchart TD
-    Input["Streamlit 页面<br/>对话、公告和附件"] --> Context["本轮上下文<br/>任务资料、近期对话"]
-    Store[("本地记录、任务状态和回执")] --> Context
-    Context --> Harness["Agent Harness<br/>开放工具、校验参数、限制调用"]
-    Harness <-->|"提出调用、接收结果"| Model["可切换的对话模型<br/>OpenAI 兼容接口"]
-    Harness <-->|"执行、返回证据"| Tools["公开检索、课表查询<br/>本地计算"]
-    Harness --> Preview["显示依据与草稿<br/>确认后复核并保存"]
-    Preview --> Store
+flowchart TB
+    subgraph desktop["Tauri 2 桌面应用"]
+        UI["React · TypeScript"]
+        subgraph sidecar["PyInstaller Sidecar"]
+            API["FastAPI"]
+            H["Pydantic AI Harness"]
+            S["SchoolAdapter · SUAT"]
+        end
+    end
+    UI <-->|REST / SSE| API
+    API --> H
+    API --> S
+    H <--> DB[("SQLite + 本地文件")]
+    S --> DB
+    S <--> B["教务门户 · 浏览器扩展"]
+    H <--> M["已配置的模型 API"]
+    classDef default fill:#fffaf2,stroke:#ad9f8b,color:#302722
+    classDef engine fill:#e7eee3,stroke:#66775e,color:#293528
+    class H engine
+    style desktop fill:#f5f2ec,stroke:#b5aa97,color:#302722
+    style sidecar fill:#fffdf9,stroke:#c9c0b0,color:#302722
 ```
 
-### 上下文怎么处理
+桌面窗口启动时分配本机端口和应用数据目录，关闭时回收后端进程。浏览器开发模式使用同一套 React 与 FastAPI。教务登录态由浏览器处理，本机 SQLite 和文件系统保存会话、课表及材料，无需外部数据库。使用云模型时，本次推理需要的对话或所选资料会发给配置的服务商。
 
-- **这一轮要用什么，就带什么。** 通用对话用系统指令和近期消息，问到课表或账本才查工具。专项任务会附上用过的来源、规则摘要或待确认的草稿。整份公告可以按来源编号分段读取。 [通用对话](ui/chat.py#L99) · [任务上下文](agent/task_runtime.py#L24)
-- **对话太长，先缩旧的工具结果。** 优先保留最近的完整回合。发给模型的消息序列化后上限是 32,000 字符，过长时先缩短旧结果，必要时只带系统指令和当前回合。调用和返回成对保留。每次提问最多跑 5 轮工具交互，共 16 次工具调用。 [执行循环](agent/harness.py)
-- **隔一会儿回来，任务还在。** 来源、检查报告和已确认的操作单独保存。换页面后可以接着确认。检查提交材料时，成品文件和用来匹配的姓名、学号在本机核对，模型可以读取要求原文和检查结果。 [材料检查流程](agent/submission_task.py)
+**一项请求怎样变成结果**
 
-### 几个值得看的算法
+```mermaid
+flowchart TB
+    I["投喂栏 · 通知或文件"] --> F["FAST_MODEL · 意图初筛"]
+    F --> T["业务工具 · 计算或拟定改动"]
+    C["Chat · 消息与近期上下文"] --> A["STRONG_MODEL · 回复或调工具"]
+    A --> T
+    A -->|对话结束| E["FAST_MODEL · 记忆提取"]
+    T -->|查询或试算| R["返回结果"]
+    T -->|待写入改动| G{"HITL · 确认改动？"}
+    E -->|记忆卡| G
+    G -->|确认 / 记住| W["本机落盘并刷新视图"]
+    G -->|取消 / 忽略| X["放弃这项改动"]
+    classDef default fill:#fffaf2,stroke:#ad9f8b,color:#302722
+    classDef engine fill:#e7eee3,stroke:#66775e,color:#293528
+    class F,A,E engine
+    style G fill:#f2e2db,stroke:#884343,color:#50292a
+```
 
-| 做什么 | 怎么算 |
-| --- | --- |
-| 找一段连续的准备时间 | 把课程、组会和训练按时间排序，留出缓冲，然后顺着扫一遍空档。改期后只要原来的时间还够用，就保留它。排好序后，以占用区间数和日窗口数为规模，扫描是线性的。 [排程代码](modules/opportunity_plan.py) · [300 组日历对照测试](tests/test_opportunity_plan.py) |
-| 改了文件或公告，少做一次重复检查 | 材料按组用 SHA-256 内容指纹和规则判断是否要重查，文件名相同也能识别改动。跟踪官网时，公告内容指纹没变就复用上次核对结果，省一次模型分析。 [材料指纹](agent/submission_task.py#L87) · [公告跟踪](agent/opportunity_tools.py#L128) |
-| 算手上的钱能花到哪天 | 按日期扣账单，再加入预计收入。逐日算余额能支撑的日均开销，取最紧的那一天。这样能找出第一笔可能付不上的账单。 [现金试算](modules/finance.py#L170) |
+- **上下文与 KV-Cache。** 稳定指令与动态资料分开，便于模型服务复用相同的提示词前缀。低频操作按需加载参数。超过 2,000 字符的工具输出落盘，模型先读预览，再按需分段读取。
+- **计算与写入。** 排程按实际分钟和认知负荷扣减预算，重叠时段取最高负荷计一次。审批带数据版本，预览过期需重新核对。SUAT 通过 `SchoolAdapter` 接入，其他学校可实现同一接口。 [排程实现](backend/app/tools/energy_scheduler_engine.py) · [学校适配器](backend/app/tools/suat_edu/adapter.py)
 
-更多实现和框架取舍见 [Agent 与算法设计](docs/agent-design.zh-CN.md)。
+## 快速开始
 
-## 在本机试一下
+**安装桌面版**
 
-在任一页面打开右侧对话，可以直接说「把英语改为中负荷，再导出本月账本」。确认课表变更后，聊天里会留下写入回执和账本下载。需要学校登录或模型密钥时，助手会在对话里打开本机控件。[聊天可办理的任务与实现](docs/chat-harness.md)
+版本发布后，在 Releases 的 **Assets** 选择 Windows 的 `.exe`、macOS 的 `.dmg`，或 Linux 的 `.AppImage` / `.deb`。若列表为空，可用下方命令从源码启动。 [GitHub Releases](https://github.com/jingyan-x/UniLife-OS/releases) · [版本说明](RELEASE_NOTES.md)
 
-新版 React 工作台从一条群通知或一份文件开始。把报名通知贴进去，可以先看哪些证明要提前办，再确认加入日程。拖入空白 Word 或 Excel，可以核对字段来源、补齐缺件，下载申报包。想多选一门课时，拖动每周投入的滑块，就能看到自己的课表还剩多少自习时间。
+首次打开「模型设置」，选择平台，输入自己的 API Key 和模型 ID，点「应用模型」。密钥仅保存在本次后端进程的内存中。
 
-在同一个工作台可以切到「生活记录」记账、记睡眠和运动，或去「校园工具」检查提交材料、收集组员空闲时间、估算赶路与准备负载。右侧助手保留会话。深理工同学在「精力日程」勾选课表、考试或成绩，点「导入教务信息」即可使用默认浏览器的学校登录。也可以直接粘贴表格或导入 HTML。[首次设置与导入步骤](docs/使用指南.md#深理工教务同步) · [导入设计与开源项目对照](docs/教务导入对照.md)
+- **Windows** 核对安装包来自本项目后，若 SmartScreen 提示“Windows 已保护你的电脑”，可选「更多信息 → 仍要运行」。 [Microsoft](https://learn.microsoft.com/windows/apps/package-and-deploy/smartscreen-reputation)
+- **macOS** 将应用拖入「应用程序」并尝试打开。若遇到未签名提示，核对来源后，在「系统设置 → 隐私与安全性」为该应用选择「仍要打开」。 [Apple](https://support.apple.com/en-us/102445)
 
-安装依赖后，运行 `bash scripts/dev.sh` 启动 React 和 FastAPI，打开工作台并填写个人资料。右侧执行记录会显示 Agent 用了哪个工具、哪一步需要你确认。后端也可以打成独立可执行文件，通过 `UNILIFE_PORT` 和 `UNILIFE_DATA_DIR` 设置监听端口和资料位置。[配置、打包与验收](docs/API_CONTRACT.md)
+**开发者**
 
-同一个工作台也能作为桌面应用运行。打开 UniLife-OS 会随窗口启动本地服务，关窗会一并退出。桌面版的课表、对话和文件保存在当前系统用户的应用数据目录里。[构建桌面版与安装包](docs/API_CONTRACT.md#tauri-desktop)
-
-想聊几句，打开 React 工作台右侧的「对话」。比如你说「我周三晚上要训练」，助手会列出建议保留的时间段。点「记住」，以后排任务就会避开这段时间。换了训练日，可以回到原会话撤销。聊天记录保存在本机，重启后可以接着聊。下方命令启动原有的 Streamlit 校园助手，其「AI 对话」页也继续可用。
-
-建议用 Python 3.12，装在虚拟环境里。
+在本版本仓库根目录，激活 Python 3.10+ 虚拟环境，准备好 Node.js 22.12+ 和 npm，然后运行三条命令。
 
 ```bash
-git clone https://github.com/jingyan-x/UniLife-OS.git
-cd UniLife-OS
-python -m pip install -r requirements.txt
-python -m streamlit run app.py
+python -m pip install -e "./backend"
+npm --prefix frontend ci
+python scripts/dev.py
 ```
 
-打开 [127.0.0.1:8501](http://127.0.0.1:8501)。第一件事可以试「数据看板 → 交之前检查一下」，选「单份 PDF」模板，放入一个 PDF 直接检查。课表文件导入和手工记账也能直接用。
+打开 [127.0.0.1:5173](http://127.0.0.1:5173)，看到「后端已连接」即可使用。Ctrl+C 停止两个服务。 [配置、测试与桌面打包](docs/API_CONTRACT.md)
 
-想试示例数据，可以在项目根目录的 `.env` 中设置 `APP_MODE=demo` 再启动。演示记录和个人记录分别保存在 `data/demo_user_data.json` 和 `data/user_data.json`。
+<details>
+<summary><strong>Roadmap · 后续方向</strong></summary>
 
-- **配模型**。进「AI 对话 → 模型 API 设置」。有 OpenAI、DeepSeek、通义千问、豆包、Kimi、智谱 GLM、硅基流动和 Ollama 预设，也能填自己的 OpenAI 兼容接口。对话和图片模型可以分别测试。
-- **导课表**。进「数据看板 → 课程表 → 导入个人课表」，选择 CSV、TSV、Excel 或 ICS。深理工同学可在常用 Chrome 或 Edge 加载 `integrations/suat`，从已登录的教务课表页同步。 [教务扩展与文件格式](docs/使用指南.md#导入课表)
-- **跟进官网公告**。在 `.env` 配置 `TAVILY_API_KEY`，到「机会日历 → 我的日历」开启跟踪。应用打开期间复查原文和同官网公告，可先关注尚未公布日期的事项。
+- 收集其他高校的脱敏样本，为更多教务系统实现适配器。
+- 探索 Android APK，验证移动端的本地存储和后端运行方式。
 
-UniLife OS 面向单人本地使用。记录保存在本机，使用外部模型时，当前请求需要的内容会发给你选的服务。
-
-## 这个项目从哪来
-
-UniLife 最早是我们为 2026 AI Agent 创新大赛做的。接下来想找一门课试试。助教把作业要求过一遍，同学交之前用同一张清单查自己的文件。老师要是临时改了页数，打开清单就知道改了哪条。
-
-我们想看看，这样能不能让助教少发几次「文件不对，麻烦重交」。 [试点想法](docs/校园Agent竞品与产品机会.md)
+</details>

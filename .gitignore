@@ -4,6 +4,15 @@
 .claude/settings.local.json
 .streamlit/secrets.toml
 data/
+.unilife_workspace/
+*.sqlite
+*.sqlite3
+*.db
+*.sqlite-*
+*.sqlite3-*
+*.db-wal
+*.db-shm
+*.db-journal
 
 .venv/
 node_modules/
@@ -13,6 +22,12 @@ backend/dist/
 src-tauri/binaries/
 src-tauri/target/
 src-tauri/gen/schemas/
+*.exe
+*.msi
+*.dmg
+*.AppImage
+*.deb
+*.app/
 *.egg-info/
 .uv-cache/
 .pytest_cache/
@@ -27,9 +42,11 @@ tmp/
 # Non-code files (user-specified exclusions)
 *.png
 !src-tauri/icons/*.png
+!docs/assets/*.png
 *.jpg
 *.jpeg
 *.gif
+!docs/assets/*.gif
 *.pptx
 技术方案文档.md
 UniLife_OS_*.pptx
