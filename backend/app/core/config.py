@@ -6,6 +6,14 @@ from platformdirs import user_data_path
 
 API_VERSION = "1"
 DEV_ORIGINS = ("http://127.0.0.1:5173", "http://localhost:5173")
+DESKTOP_ORIGINS = ("http://tauri.localhost", "https://tauri.localhost", "tauri://localhost")
+
+
+def browser_origins() -> tuple[str, ...]:
+    mode = os.getenv("UNILIFE_DESKTOP")
+    if mode == "dev":
+        return (*DESKTOP_ORIGINS, "http://127.0.0.1:1420")
+    return DESKTOP_ORIGINS if mode == "1" else DEV_ORIGINS
 
 
 def listen_port() -> int:

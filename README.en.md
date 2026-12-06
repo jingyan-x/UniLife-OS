@@ -116,6 +116,8 @@ The same React workspace now includes daily finance and health records, travel a
 
 After installing the dependencies, run `bash scripts/dev.sh` to start React and FastAPI, open the workbench, and fill in your student profile. The activity drawer shows which tool is running and lets you approve or cancel proposed changes. You can also build the backend as a standalone executable. Set `UNILIFE_PORT` and `UNILIFE_DATA_DIR` to choose its listening port and storage folder. [Configuration, packaging, and acceptance tests (Chinese)](docs/API_CONTRACT.md)
 
+The same workbench runs as a desktop app. Opening UniLife-OS starts its local service, and closing the window stops it. Schedules, conversations, and uploaded files live in your operating system’s application data directory. To build it from source, activate the backend environment, install `./backend[sidecar]`, run `python backend/build_sidecar.py` and `npm --prefix frontend ci`, then run `npm --prefix frontend run desktop -- build`. [Native build prerequisites](https://v2.tauri.app/start/prerequisites/)
+
 Open **对话** in the React workbench to pick up a conversation. Tell the assistant you train on Wednesday evenings and it can suggest a weekly time block. Review the hours and choose **记住** to keep future tasks out of that slot. If training moves, undo the memory in the original conversation. Chat history stays on your computer across restarts. The commands below start the original Streamlit assistant, where the **AI 对话** tab is also available.
 
 We recommend Python 3.12 in a virtual environment.

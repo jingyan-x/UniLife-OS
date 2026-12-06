@@ -40,7 +40,8 @@ def main() -> int:
     child_flags = subprocess.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0
     frontend_env = os.environ.copy()
     if "UNILIFE_PORT" in frontend_env:
-        frontend_env.setdefault("VITE_API_ORIGIN", "http://127.0.0.1:" + frontend_env["UNILIFE_PORT"])
+        if not frontend_env.get("VITE_API_ORIGIN"):
+            frontend_env.setdefault("VITE_API_BASE_URL", "http://127.0.0.1:" + frontend_env["UNILIFE_PORT"])
     try:
         processes.append(subprocess.Popen(
             [sys.executable, str(ROOT / "backend" / "sidecar.py")], creationflags=child_flags,

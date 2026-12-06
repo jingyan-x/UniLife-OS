@@ -10,6 +10,9 @@ node_modules/
 frontend/dist/
 backend/build/
 backend/dist/
+src-tauri/binaries/
+src-tauri/target/
+src-tauri/gen/schemas/
 *.egg-info/
 .uv-cache/
 .pytest_cache/
@@ -23,6 +26,7 @@ tmp/
 
 # Non-code files (user-specified exclusions)
 *.png
+!src-tauri/icons/*.png
 *.jpg
 *.jpeg
 *.gif

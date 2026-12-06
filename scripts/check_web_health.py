@@ -11,7 +11,7 @@ def main() -> None:
     args = parser.parse_args()
     origin = "http://127.0.0.1:5173"
     port = os.environ.get("UNILIFE_PORT", "8000")
-    api = os.environ.get("VITE_API_ORIGIN") or f"http://127.0.0.1:{port}"
+    api = os.environ.get("VITE_API_BASE_URL") or os.environ.get("VITE_API_ORIGIN") or f"http://127.0.0.1:{port}"
     health = api.rstrip("/") + "/api/health"
     with sync_playwright() as driver:
         browser = driver.chromium.launch(channel=args.channel)

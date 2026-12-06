@@ -10,7 +10,7 @@ from .agents.harness import Harness, Models, RequestError
 from .api import router
 from .campus_api import router as campus_router
 from .model_api import router as model_router
-from .core.config import API_VERSION, DEV_ORIGINS, data_directory
+from .core.config import API_VERSION, browser_origins, data_directory
 from .models.contracts import (
     AgentRequest,
     ApprovalDecision,
@@ -23,7 +23,9 @@ from .tools.suat_edu.routes import router as school_router
 from .tools.suat_edu.sync import SchoolSync
 
 
-def create_app(root=None, models=None, workflow=None, *, approval_timeout=600, allowed_origins=DEV_ORIGINS):
+def create_app(root=None, models=None, workflow=None, *, approval_timeout=600, allowed_origins=None):
+    if allowed_origins is None:
+        allowed_origins = browser_origins()
     async def execute(deps, request):
         from .agents.workflow import run_workflow
 

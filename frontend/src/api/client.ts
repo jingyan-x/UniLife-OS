@@ -1,4 +1,13 @@
-export const API_ORIGIN = (import.meta.env.VITE_API_ORIGIN || 'http://127.0.0.1:8000').replace(/\/$/, '')
+import { invoke, isTauri } from '@tauri-apps/api/core'
+
+export let API_ORIGIN = ''
+
+export async function initializeBackend(): Promise<void> {
+  const configured = isTauri()
+    ? await invoke<string>('get_backend_url')
+    : import.meta.env.VITE_API_BASE_URL || import.meta.env.VITE_API_ORIGIN || 'http://127.0.0.1:8000'
+  API_ORIGIN = configured.replace(/\/+$/, '')
+}
 
 export class ApiError extends Error {
   constructor(

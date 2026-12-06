@@ -1,0 +1,142 @@
+name: Desktop release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (for example v0.1.0)'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: desktop-release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  draft:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      id: ${{ steps.release.outputs.id }}
+      tag: ${{ steps.release.outputs.tag }}
+      version: ${{ steps.release.outputs.version }}
+      sha: ${{ steps.release.outputs.sha }}
+    steps:
+      - name: Resolve the source commit and create or reuse one draft
+        id: release
+        uses: actions/github-script@v8
+        env:
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+        with:
+          script: |
+            const tag = process.env.RELEASE_TAG;
+            if (!/^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/.test(tag)) {
+              throw new Error('Expected a version tag such as v0.1.0');
+            }
+            const repo = context.repo;
+            const releases = await github.paginate(github.rest.repos.listReleases, {...repo, per_page: 100});
+            let release = releases.find(item => item.tag_name === tag);
+            if (release && !release.draft) throw new Error('This release is already published');
+
+            let sha = context.sha;
+            try {
+              const ref = await github.rest.git.getRef({...repo, ref: 'tags/' + tag});
+              let object = ref.data.object;
+              while (object.type === 'tag') {
+                object = (await github.rest.git.getTag({...repo, tag_sha: object.sha})).data.object;
+              }
+              if (object.type !== 'commit') throw new Error('Release tag must point to a commit');
+              sha = object.sha;
+            } catch (error) {
+              if (error.status !== 404 || context.eventName !== 'workflow_dispatch') throw error;
+              if (release) sha = (await github.rest.repos.getCommit({...repo, ref: release.target_commitish})).data.sha;
+            }
+            if (!release) {
+              release = (await github.rest.repos.createRelease({...repo, tag_name: tag, target_commitish: sha,
+                name: 'UniLife-OS ' + tag, draft: true, prerelease: tag.includes('-')})).data;
+            }
+            core.setOutput('id', String(release.id));
+            core.setOutput('tag', tag);
+            core.setOutput('version', tag.slice(1));
+            core.setOutput('sha', sha);
+
+  installers:
+    needs: draft
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            bundles: nsis
+          - os: macos-latest
+            bundles: dmg
+          - os: ubuntu-latest
+            bundles: deb,appimage
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.draft.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: backend/pyproject.toml
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install Linux bundling dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential libwebkit2gtk-4.1-dev libayatana-appindicator3-dev libssl-dev librsvg2-dev libxdo-dev patchelf xdg-utils
+      - name: Build and check the native PyInstaller sidecar
+        run: |
+          python -m pip install "./backend[sidecar,dev]"
+          python backend/build_sidecar.py
+          python -m pytest -q backend/packaging_tests/test_desktop_transport.py
+      - name: Build the web workbench
+        run: |
+          npm --prefix frontend ci
+          npm --prefix frontend run build
+      - name: Apply release version to the runner's bundle
+        env:
+          RELEASE_VERSION: ${{ needs.draft.outputs.version }}
+        shell: bash
+        run: |
+          node <<'NODE'
+          const fs = require('node:fs');
+          const path = 'src-tauri/tauri.conf.json';
+          const cfg = JSON.parse(fs.readFileSync(path, 'utf8'));
+          cfg.version = process.env.RELEASE_VERSION;
+          delete cfg.build.beforeBuildCommand; // The previous step already built these assets.
+          fs.writeFileSync(path, JSON.stringify(cfg));
+          NODE
+      - name: Bundle installer and upload to the shared draft
+        uses: tauri-apps/tauri-action@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          APPIMAGE_EXTRACT_AND_RUN: '1'
+        with:
+          projectPath: .
+          tauriScript: node frontend/node_modules/@tauri-apps/cli/tauri.js
+          args: --bundles ${{ matrix.bundles }}
+          releaseId: ${{ needs.draft.outputs.id }}
+          tagName: ${{ needs.draft.outputs.tag }}
+          releaseDraft: true

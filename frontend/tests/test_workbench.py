@@ -109,7 +109,7 @@ async def advise(messages, _info):
 
 
 @pytest.fixture
-def workbench(tmp_path, monkeypatch):
+def workbench(tmp_path, monkeypatch, request):
     monkeypatch.setattr(models, "ALLOW_MODEL_REQUESTS", False)
     model = FunctionModel(reply, stream_function=advise)
     with socket.socket() as front_socket:
@@ -124,10 +124,16 @@ def workbench(tmp_path, monkeypatch):
         server = uvicorn.Server(uvicorn.Config(api, log_level="warning"))
         thread = threading.Thread(target=server.run, kwargs={"sockets": [listener]}, daemon=True)
         thread.start()
+        vite_env = os.environ.copy()
+        vite_env.pop("VITE_API_BASE_URL", None)
+        vite_env["VITE_API_ORIGIN"] = api_origin
+        if getattr(request, "param", "base_url") == "base_url":
+            vite_env["VITE_API_BASE_URL"] = api_origin + "/"
+            vite_env["VITE_API_ORIGIN"] = "http://127.0.0.1:1"
         vite = subprocess.Popen(
             [shutil.which("node"), "node_modules/vite/bin/vite.js", "--port", str(front_port)],
             cwd=ROOT / "frontend",
-            env={**os.environ, "VITE_API_ORIGIN": api_origin},
+            env=vite_env,
         )
         try:
             for _ in range(100):
@@ -171,6 +177,7 @@ def feed(page, text, file=None):
     page.get_by_role("button", name="交给 Agent").click()
 
 
+@pytest.mark.parametrize("workbench", ["legacy_origin", "base_url"], indirect=True)
 def test_notice_approval_replay_then_schedule(workbench, tmp_path):
     page, api = workbench
     health = api + "/api/health"

@@ -1,5 +1,11 @@
 # UniLife OS 接手记录
 
+## Tauri 桌面壳与草稿发版
+
+- 同一套 React 工作台支持浏览器和桌面窗口。桌面宿主启动当前平台的单文件后端，为其分配回环端口和系统用户数据目录。后端监听成功后报告实际端口，解决了选定的端口被另一个程序抢先占用的问题。[宿主](src-tauri/src/sidecar.rs) · [前端连接](frontend/src/api/client.ts)
+- Windows x64 的 Debug 和 Release 窗口均完成两项实测。WebView2 从真实后端取得健康响应，正常关窗和强制结束宿主后，启动器与 Python 工作进程均已退出，监听端口已释放。正式 NSIS 安装包构建成功。原有功能 141 项、后端 45 项、Edge 工作台 10 项、独立打包验收 2 项通过。浏览器模式另行验证了断线和重试。[桌面验收](backend/desktop_tests/test_windows_window.py) · [成品验收](backend/packaging_tests/)
+- 标签推送或手动运行会并行构建 Windows、macOS、Linux 安装包并上传到同一草稿。工作流通过 actionlint，本机验证了标签解析、草稿复用和已发布版本保护。首个标签及 macOS、Linux 托管构建待维护者确认后触发。[发版工作流](.github/workflows/release.yml)
+
 ## 2026-12-06 · 单页工作台与 SUAT 真实网格适配
 
 - React 的生活记录、校园工具、模型设置和原有工作视图共享一个入口与对话面板。生活、预算、训练、组会、赶路、材料审查等业务函数由本机 API 调用，运行新版不需要启动 Streamlit。新增待办与训练计划直接进入同一套日程数据。原有 Streamlit 仍能独立启动。模型配置支持 OpenAI 兼容协议和原生 Anthropic Messages，密钥不持久化。

@@ -1,6 +1,6 @@
 # UniLife 本地工作台 HTTP 契约 v1
 
-React 通过 HTTP 访问本机 FastAPI。开发前端为 `http://127.0.0.1:5173`，API 默认在 `http://127.0.0.1:8000`。`UNILIFE_PORT` 可设置为 1–65535 内的端口，开发启动器会同步设置前端连接地址；显式指定的 `VITE_API_ORIGIN` 优先。开发服务监听回环地址，允许端口 5173 上的 `127.0.0.1` 和 `localhost` 两个浏览器来源。
+React 通过 HTTP 访问本机 FastAPI。浏览器开发前端为 `http://127.0.0.1:5173`，API 默认在 `http://127.0.0.1:8000`。可用 `UNILIFE_PORT` 更换端口，开发启动器会将地址传给 Vite。显式配置时优先读取 `VITE_API_BASE_URL`，也兼容原有的 `VITE_API_ORIGIN`。开发服务接受端口 5173 上的 `127.0.0.1` 和 `localhost` 两个浏览器来源。桌面窗口通过 `get_backend_url` 取得该实例的地址。
 
 React 工作台通过这些接口获取学生资料、通知、日程、资产和试算结果。顶部投喂栏接收文字、粘贴的图片和拖入的文件，桌面右栏和手机审批抽屉订阅同一执行流。运行中的 `/docs` 和 `/openapi.json` 可查看路由。[Pydantic 模型](../backend/app/models/contracts.py) 定义字段、枚举和约束。业务 ID 使用 UUID，日期用 ISO 8601，时刻带 UTC 偏移。校园日界线使用北京时间。
 
@@ -165,3 +165,22 @@ $env:UNILIFE_DATA_DIR = Join-Path $env:LOCALAPPDATA 'UniLife OS\我的工作台'
 在另一窗口运行 `Invoke-RestMethod http://127.0.0.1:18765/api/health` 检查服务。桌面宿主启动子进程时传入同一个端口和数据目录，使用回环地址访问 API。首次写入会创建目录与 SQLite 文件。独立包沿用源码的模型配置。单文件包的依赖会在启动时临时解包，用户资料保存在配置的数据目录。[PyInstaller 运行时说明](https://pyinstaller.org/en/stable/runtime-information.html)
 
 打包验收会单独复制成品，从空工作目录启动，核对健康响应、SQLite 资料、上传文件字节、SSE 和试算。本机模拟 OpenAI 兼容服务提供流式回复和结构化记忆候选。测试确认记忆后重启 exe，读回原会话、回复和记忆决定，再切换新数据目录验证隔离。构建输出和工作文件位于 `backend/dist/`、`backend/build/`。
+
+<a id="tauri-desktop"></a>
+
+### Tauri 桌面应用
+
+先安装当前系统所需的 Rust 工具链和原生依赖。在仓库根目录激活后端虚拟环境，然后执行下面的命令。PyInstaller 会保留独立后端，并按本机平台和架构将一份副本写入 `src-tauri/binaries/`。修改 Python 后端后，重新运行构建脚本即可更新这份副本。[各系统的 Tauri 环境要求](https://v2.tauri.app/start/prerequisites/) · [Sidecar 命名约定](https://v2.tauri.app/develop/sidecar/)
+
+```bash
+python -m pip install -e './backend[sidecar,dev,browser]'
+npm --prefix frontend ci
+python backend/build_sidecar.py
+npm --prefix frontend run desktop -- dev
+```
+
+桌面开发窗口使用 1420 端口的 Vite 服务。安装版直接加载内置的 `frontend/dist`。两者都由 Rust 选择回环端口，将系统的 `app_data_dir` 传给本次启动的后端。后端在就绪后通过专用管道报告实际地址，React 用它访问 REST、SSE 和文件下载。关闭主窗口时，宿主先请求后端正常退出，超时再终止整组进程。Windows 下应用进程被强制结束时，系统也会清理同组的后端进程。
+
+运行 `npm --prefix frontend run desktop -- build` 生成安装包，产物在 `src-tauri/target/release/bundle/`。运行 `python -m pytest backend/packaging_tests` 检查冻结后端、端口竞争和退出。Windows 可先执行 `npm --prefix frontend run desktop -- build --debug --no-bundle`，再执行 `python -m pytest -s backend/desktop_tests`，检查 WebView2 实际请求、正常关窗和宿主被终止后的进程清理。
+
+推送形如 `v0.1.0` 的版本标签，或在 Actions 的 **Desktop release** 中输入版本标签手动运行。三个构建任务从同一提交分别生成 Windows NSIS、macOS DMG、Linux DEB 和 AppImage，上传到同一份草稿，供维护者检查后发布。每份安装包包含对应运行器架构的后端。[发版工作流](../.github/workflows/release.yml)

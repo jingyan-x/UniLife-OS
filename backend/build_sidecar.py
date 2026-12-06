@@ -1,7 +1,42 @@
 """Build the standalone local API executable with the current platform's Python."""
 
 import os
+import platform
+import shutil
+import sys
+import sysconfig
+import tempfile
 from pathlib import Path
+
+
+def native_target() -> str:
+    if sys.platform == "win32":
+        arch = {"win-amd64": "x86_64", "win-arm64": "aarch64"}.get(sysconfig.get_platform())
+        suffix = "pc-windows-msvc"
+    else:
+        arch = {"arm64": "aarch64", "aarch64": "aarch64", "x86_64": "x86_64"}.get(platform.machine().lower())
+        suffix = {"darwin": "apple-darwin", "linux": "unknown-linux-gnu"}.get(sys.platform)
+        if sys.platform == "linux" and "musl" in str(sysconfig.get_config_var("MULTIARCH")):
+            suffix = "unknown-linux-musl"
+    if not arch or not suffix:
+        raise ValueError(f"Unsupported native sidecar platform: {sysconfig.get_platform()}")
+    return f"{arch}-{suffix}"
+
+
+def stage_sidecar(backend: Path) -> Path:
+    extension = ".exe" if sys.platform == "win32" else ""
+    source = backend / "dist" / ("unilife-backend" + extension)
+    folder = backend.parent / "src-tauri" / "binaries"
+    folder.mkdir(parents=True, exist_ok=True)
+    target = folder / f"unilife-backend-{native_target()}{extension}"
+    with tempfile.NamedTemporaryFile(dir=folder, delete=False) as output:
+        temp = Path(output.name)
+    try:
+        shutil.copy2(source, temp)
+        temp.replace(target)
+    finally:
+        temp.unlink(missing_ok=True)
+    return target
 
 
 def main() -> None:
@@ -42,6 +77,7 @@ def main() -> None:
             str(backend / "sidecar.py"),
         ]
     )
+    print(f"Tauri sidecar: {stage_sidecar(backend)}")
 
 
 if __name__ == "__main__":
