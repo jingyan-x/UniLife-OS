@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api, explain, json } from '../api/client'
+import type { AgentRun } from '../api/useRun'
 import {
   campusDate,
   campusTime,
@@ -18,16 +19,14 @@ import { AcademicRecords } from '../components/AcademicRecords'
 export function Agenda({
   revision,
   refresh,
-  busy,
-  reschedule,
-  assess,
+  run,
+  openTrace,
   onWeek,
 }: {
   revision: number
   refresh: () => void
-  busy: boolean
-  reschedule: () => void
-  assess: (week: string) => void
+  run: AgentRun
+  openTrace: () => void
   onWeek: (week: string) => void
 }) {
   const [week, setWeek] = useState(monday)
@@ -37,6 +36,24 @@ export function Agenda({
   const [editing, setEditing] = useState<Block | null>()
   const notices = usePages<Notice>('/notices', revision)
   const schedule = useResource<Schedule>(`/schedule?start=${week}&end=${shift(week, 7)}`, revision)
+  const busy = run.busy
+  const assessment = run.request?.action === 'assess_course_load' && run.request.view_week === week
+  const assessing = assessment && busy
+  const failed = assessment && run.view.phase === 'error'
+  // This map is always present (even when empty) on servers supporting course assessment.
+  const reasons = schedule.data?.course_load_reasons
+  const courseIds = new Set<string>()
+  for (const block of schedule.data?.blocks ?? []) {
+    if (block.kind === 'class' && block.school && block.course_id) courseIds.add(block.course_id)
+  }
+  const pending = [...courseIds].filter(id => !reasons?.[id]).length
+  let hint = '待评估课程暂按中负荷排程，点此查看 AI 建议。'
+  if (failed) hint = run.view.message || '评估未完成，请重试。'
+  if (assessing) {
+    hint = '正在评估本周课程…'
+    if (run.view.approval) hint = '评估建议已就绪，等待你确认。'
+    else if (run.view.phase === 'disconnected' || run.view.phase === 'reconnecting') hint = '连接中断，请查看执行记录。'
+  }
   const tasks = [...(schedule.data?.tasks ?? [])].sort(
     (a, b) => Date.parse(a.deadline) - Date.parse(b.deadline),
   )
@@ -98,7 +115,7 @@ export function Agenda({
       <section className="sheet">
         <div className="section-heading">
           <h2>精力日程</h2>
-          <button className="secondary" disabled={busy} onClick={reschedule}>
+          <button className="secondary" disabled={busy} onClick={() => run.start({ action: 'reschedule_overdue_tasks' })}>
             一键无痛重排
           </button>
         </div>
@@ -129,12 +146,23 @@ export function Agenda({
             {schedule.error} <button onClick={refresh}>重试</button>
           </p>
         )}
-        {schedule.data?.blocks.some(b => b.kind === 'class' && b.school && b.course_id && !schedule.data?.course_load_reasons?.[b.course_id]) && (
+        {pending > 0 && (
           <div className="assess-load">
-            <button className="secondary" disabled={busy} onClick={() => assess(week)}>评估课程负荷</button>
-            <small>待评估课程暂按中负荷排程，点此查看 AI 建议。</small>
+            <button className="secondary" disabled={!reasons || (busy && !assessing)} onClick={() => {
+              if (!assessing) run.start({ action: 'assess_course_load', view_week: week })
+              openTrace()
+            }}>
+              {assessing ? (run.view.approval ? '查看评估建议' : '查看评估进度') : failed ? '重试课程评估' : '评估课程负荷'}
+            </button>
+            {!reasons ? <>
+              <small>当前后端版本不支持课程负荷评估。请重启本地工作台，再重新读取课表。</small>
+              <button className="text-btn" onClick={refresh}>重新读取课表</button>
+            </> : <small aria-live="polite">{hint}</small>}
           </div>
         )}
+        {courseIds.size > 0 && pending === 0 && <p className="assess-load" role="status">
+          <small>本周 {courseIds.size} 门教务课已评估，点开课程可查看依据。</small>
+        </p>}
         {!schedule.error && <WeekCalendar key={week} week={week} blocks={schedule.data?.blocks}
           reasons={schedule.data?.course_load_reasons} busy={busy} edit={setEditing} />}
         {!!schedule.data?.conflicts.length && (

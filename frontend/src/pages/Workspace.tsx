@@ -107,8 +107,9 @@ export function Workspace() {
     }
   })
   useEffect(() => {
-    if (run.view.phase === 'error' || run.view.phase === 'disconnected') setDrawer(true)
-  }, [run.view.phase])
+    if (run.view.phase === 'error' || run.view.phase === 'disconnected')
+      openPane(run.request?.session_id ? 'chat' : 'trace')
+  }, [run.view.phase, run.request?.session_id])
   const today = new Intl.DateTimeFormat('zh-CN', {
     timeZone: 'Asia/Shanghai',
     month: 'long',
@@ -191,9 +192,8 @@ export function Workspace() {
                 onWeek={setAgendaWeek}
                 revision={revision}
                 refresh={refresh}
-                busy={run.busy}
-                reschedule={() => run.start({ action: 'reschedule_overdue_tasks' })}
-                assess={(week) => run.start({ action: 'assess_course_load', view_week: week })}
+                run={run}
+                openTrace={() => openPane('trace')}
               />
             </div>
             {visited.includes('assets') && (

@@ -1,5 +1,10 @@
 # UniLife OS 接手记录
 
+## 课程负荷评估点击无反馈
+
+- 在原工作台复现了新周历连接旧后端的组合。旧服务在发送 SSE 事件前就以 HTTP 422 拒绝评估，界面当时还停留在对话标签。用原数据目录重启开发服务后，同一请求能进入执行流程。
+- 周历根据日程响应识别后端是否支持评估。点击后立即打开执行记录，收起助手后能重新查看进度与审批。旧版服务提示重启并重新读取课表，失败后可重试，完成后展示本周已评估的课程数。[浏览器回归](frontend/tests/test_workbench.py)
+
 ## 按实际时间排课与课程负荷评估
 
 - 周历中七天共用一条北京时间轴。课程块按分钟定位，重叠的安排并排，跨零点的安排在两天分别显示。同门教务课程的教师、教室与负荷一致，且只隔十分钟以内的小课间时，可合成一个显示块。点开能看到每个小节，课间仍按原始记录参与排程。布局参考了 [FullCalendar 的时间网格](https://fullcalendar.io/docs/timegrid-view) 和 [React Big Calendar 的时间定位](https://github.com/jquense/react-big-calendar/blob/master/src/utils/TimeSlots.js)。

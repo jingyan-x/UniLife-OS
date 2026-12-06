@@ -318,6 +318,40 @@ def test_live_simulation_and_streamed_advice_leave_schedule_intact(workbench, tm
     page.screenshot(path=tmp_path / "mobile-drawer.png")
 
 
+def test_course_assessment_explains_old_backend_and_exposes_pre_stream_failures(workbench):
+    page, api = workbench
+    monday = page.locator(".week-nav b").inner_text()[:10]
+    block = dict(id=str(uuid4()), course_id=str(uuid4()), school="suat", kind="class",
+                 title="离散数学", cognitive_load="medium", start=monday+"T09:00:00+08:00",
+                 end=monday+"T09:40:00+08:00")
+    schedule = {"blocks": [block], "tasks": [], "conflicts": []}
+    page.route(api + "/api/schedule?*", lambda route: route.fulfill(json=schedule))
+    pending = []
+    page.route(api + "/api/agent/stream", lambda route: pending.append(route))
+    page.reload()
+    action = page.get_by_role("button", name="评估课程负荷", exact=True)
+    expect(action).to_be_disabled()
+    expect(page.get_by_text("当前后端版本不支持课程负荷评估。", exact=False)).to_be_visible()
+    assert not pending
+
+    schedule["course_load_reasons"] = {}
+    page.get_by_role("button", name="重新读取课表").click()
+    expect(action).to_be_enabled()
+    page.get_by_role("button", name="收起助手").click()
+    with page.expect_request(api + "/api/agent/stream"):
+        action.click()
+    trace = page.get_by_label("Agent 执行记录", exact=True)
+    expect(trace).to_be_visible()
+    expect(page.get_by_text("正在评估本周课程…", exact=True)).to_be_visible()
+    page.get_by_role("button", name="收起助手").click()
+    page.get_by_role("button", name="查看评估进度").click()
+    expect(trace).to_be_visible()
+    assert len(pending) == 1
+    pending[0].fulfill(status=422, json={"error": {"code": "invalid_request", "message": "课程评估请求被拒绝"}})
+    expect(trace.get_by_role("alert")).to_have_text("课程评估请求被拒绝")
+    expect(page.get_by_role("button", name="重试课程评估")).to_be_enabled()
+
+
 def test_week_calendar_places_actual_periods_and_merges_only_matching_classes(workbench, tmp_path):
     page, api = workbench
     start = date.fromisoformat(page.locator(".week-nav b").inner_text()[:10])
@@ -383,6 +417,7 @@ def test_week_calendar_places_actual_periods_and_merges_only_matching_classes(wo
     chat.get_by_role("button", name="发送").click()
     preview.get_by_role("button", name="确认执行").click()
     expect(page.get_by_role("button", name="评估课程负荷")).to_have_count(0)
+    expect(page.get_by_text("本周 5 门教务课已评估，点开课程可查看依据。")).to_be_visible()
     assessed = page.request.get(endpoint).json()
     assert len(assessed["course_load_reasons"]) == 5
     assert {b["cognitive_load"] for b in assessed["blocks"]} == {"low", "medium", "high"}
