@@ -15,6 +15,7 @@ class Contract(BaseModel):
 Text = Annotated[str, Field(min_length=1)]
 Load = Literal["low", "medium", "high"]
 Decision = Literal["confirm", "cancel"]
+AssetKind = Literal["certificate", "transcript", "experience", "proof", "other"]
 
 
 class HealthResponse(Contract):
@@ -31,13 +32,15 @@ class StudentProfile(Contract):
     goals: list[Text]
     daily_energy_budget: int = Field(ge=0)
     political_affiliation: Text | None = None
+    name: Text | None = None
+    student_id: Text | None = None
 
 
 class AssetItem(Contract):
     id: UUID
     file_id: UUID
     title: Text
-    kind: Literal["certificate", "transcript", "experience", "proof", "other"]
+    kind: AssetKind
     fields: dict[str, str]
     created_at: AwareDatetime
 
@@ -55,6 +58,7 @@ class EnergyTask(Contract):
     cognitive_load: Load
     micro_starter: MicroStarter | None = None
     depends_on: list[UUID] = Field(default_factory=list)
+    completed: bool = False
 
     @model_validator(mode="after")
     def validate_steps(self):
@@ -79,6 +83,7 @@ class NoticeIntel(Contract):
     is_relevant: bool
     relevance_reason: Text
     deadline: AwareDatetime | None = None
+    deadline_evidence: Text | None = None
     prerequisites: list[Prerequisite] = Field(default_factory=list, max_length=3)
 
     @model_validator(mode="after")
@@ -146,6 +151,9 @@ class ScheduleBlock(Contract):
     task_id: UUID | None = None
     title: Text
     kind: Literal["class", "exam", "task", "buffer"]
+    cognitive_load: Load = "medium"
+    course_id: UUID | None = None
+    credits: float | None = Field(default=None, ge=0, le=40)
     start: AwareDatetime
     end: AwareDatetime
 
@@ -164,7 +172,7 @@ class ScheduleView(Contract):
 class AgentRequest(Contract):
     request_id: UUID
     text: Text | None = None
-    file_ids: list[UUID] = Field(default_factory=list)
+    file_ids: list[UUID] = Field(default_factory=list, max_length=8)
 
     @model_validator(mode="after")
     def check_input(self):
@@ -209,6 +217,7 @@ class FieldChange(Contract):
 
 
 class ApprovalPayload(RunPayload):
+    permission: Literal["WRITE_CRITICAL"] = "WRITE_CRITICAL"
     task_id: UUID
     revision: int = Field(ge=1)
     summary: Text

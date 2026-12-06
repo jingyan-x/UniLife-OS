@@ -110,7 +110,7 @@ flowchart TD
 
 ## 在本机试一下
 
-新版 React / FastAPI 工作台已打通本地连接。安装前后端依赖后，运行 `bash scripts/dev.sh` 即可一起启动。接口契约和 Windows 命令见 [本地联调](docs/API_CONTRACT.md#本地验收)。下方命令启动已有的 Streamlit 校园助手。
+新版 FastAPI 后端已接入通知、精力排程、材料填报和负载试算。React 页面目前用于检查连接。安装前后端依赖后，运行 `bash scripts/dev.sh` 即可一起启动，后端接口可在 `/docs` 查看。模型配置、Windows 命令和测试方法见 [接口契约](docs/API_CONTRACT.md)。下方命令启动已有的 Streamlit 校园助手。
 
 建议用 Python 3.12，装在虚拟环境里。
 

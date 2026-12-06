@@ -1,5 +1,13 @@
 # UniLife OS 接手记录
 
+## 2026-12-06 · Monorepo Stage 2 已验收
+
+- 新后端的 Pydantic AI Harness 使用 `UniLifeDeps` 和 `RunContext`。快模型做路由和提取，强模型做拆解、字段映射和建议。指令按任务固定，长输出按运行隔离落盘并支持分段回读。
+- FastAPI 已开放 [v1 接口](docs/API_CONTRACT.md)。审批使用 `asyncio.Event` 挂起业务步骤，记录决定并复核 SQLite 版本。真实回环 HTTP 测试覆盖客户端在审批时断开、单独 POST 确认、带游标重连及只写一次。取消、决定冲突、旧版本、超时和重启后的回执重读另有验收。
+- 四个引擎按顺序接入。通知按画像过滤并以原文核验 DDL 和前置步骤。日程按加权分钟、依赖和恢复缓冲安排，长任务带微启动，逾期重排保留原截止。资产追加版本到 `assets.json`，确认 Diff 后填写 DOCX/XLSX、按规则命名并合并 PDF、打包 ZIP。What-if 的前后值与差值在本机计算，建议单独走强模型。
+- 后端 23 项通过，测试禁止真实模型请求，使用 TestModel / FunctionModel 与临时 SQLite、真实文档和文件回读。确定性样例自习余量为 94 → 89 小时，高负荷天数为 0 → 1；试算没有写入任务和日程。旧工作台 140 项通过，1 项教务扩展测试仍因缺少配套 Chromium 跳过。
+- 新后端以单个本地进程运行。SSE 可在同一进程内重连，进程重启会结束未决审批。真实商业模型的理解效果和扫描页识别质量尚未实测。本轮停在 Stage 2，Stage 3 工作台等待确认。
+
 ## 2026-12-06 · Monorepo Stage 1 已验收
 
 本次按新的四阶段迁移计划交付独立的 `backend/` 和 `frontend/`。新后端仅开放 `GET /api/health`。五个领域模型、REST 请求与响应以及七种 SSE 事件的约定在 [接口契约](docs/API_CONTRACT.md)。React 页面从本机 5173 端口直接请求 8000 端口。

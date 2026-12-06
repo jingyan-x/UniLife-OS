@@ -2,7 +2,7 @@
 
 React 通过 HTTP 访问本机 FastAPI。开发前端为 `http://127.0.0.1:5173`，API 为 `http://127.0.0.1:8000`。健康检查走真实跨源请求。开发服务允许端口 5173 上的 `127.0.0.1` 和 `localhost` 两个浏览器来源，监听回环地址。生产打包时另行确定桌面端来源。
 
-**Stage 1 可调用 `GET /api/health`。** 本文其余路径为后续实现契约，当前调用返回 404。运行中服务的 `/docs` 和 `/openapi.json` 只列已开放的路由。[Pydantic 模型](../backend/app/models/contracts.py) 是字段、枚举和约束的机器可读定义，可用 `model_json_schema()` 查看。所有业务 ID 使用 UUID，日期用 ISO 8601，时刻必须带 UTC 偏移。校园日界线使用北京时间。
+**Stage 2 已开放下列后端接口。** React 页面目前用于检查连接，完整工作台属于 Stage 3。运行中的 `/docs` 和 `/openapi.json` 可查看路由。[Pydantic 模型](../backend/app/models/contracts.py) 定义字段、枚举和约束。业务 ID 使用 UUID，日期用 ISO 8601，时刻带 UTC 偏移。校园日界线使用北京时间。
 
 ## 领域模型
 
@@ -11,17 +11,17 @@ React 通过 HTTP 访问本机 FastAPI。开发前端为 `http://127.0.0.1:5173`
 | StudentProfile | `id, grade, college, major, goals, daily_energy_budget`。可选 `political_affiliation` 由学生主动填写，用于核对通知适用条件。精力预算以加权分钟计。 |
 | AssetItem | `id, file_id, title, kind, fields, created_at`。领域记录和原始上传文件各有自己的 ID。`fields` 存证书、成绩单、经历或证明上的字段。 |
 | EnergyTask | `id, title, deadline, estimated_minutes, cognitive_load, micro_starter, depends_on`。负荷取 `low / medium / high`，预算权重分别为 1、2、3。启动动作含 `action, minutes`，最长 15 分钟，计入任务总耗时。依赖引用其他任务 ID。 |
-| NoticeIntel | `id, title, is_relevant, relevance_reason, deadline, prerequisites`。每个前置步骤含动作、通知原文依据和建议提前天数。相关通知可提出至多 3 步；无相关性时步骤为空。公告没写清截止时刻时保留空值，建议时间不会冒充校方 DDL。 |
+| NoticeIntel | `id, title, is_relevant, relevance_reason, deadline, deadline_evidence, prerequisites`。相关通知可提出至多 3 步，每步附原文和建议提前天数。正式截止需引文中的明确日期与时刻支持。无关通知的前置步骤为空。 |
 | WhatIfSimulationResult | `week_start, baseline, scenario, delta, assumptions, advice`。前后两组指标包含每周可用自习小时、高负荷天数、每周睡眠及休息余量小时。差值为假设情景减基线。`advice` 可为空，数值由确定性工具产生。 |
 
-后端拥有 SQLite 和本地文件。前端只传 ID，不持有后端路径。后续资产文件的增量写入、依赖图检查、调度计算和外部模型调用均由 Stage 2 实现。
+后端拥有 SQLite 和本地文件。上传、资产引用和下载都使用 ID。数据目录默认是项目的 `data/workbench/`，可用 `UNILIFE_DATA_DIR` 指定独立目录。`assets.json` 是按资产 ID 追加版本的 JSON 数组。SQLite 保存每个 ID 的最新字段和日志已提交的位置，读取时可丢弃未提交的尾部。原始上传、导出包和按运行隔离的长输出分别存放在 `uploads/`、`exports/`、`outputs/`。
 
 ### 工作区边界
 
 | 目录 | 负责的内容 |
 | --- | --- |
 | `backend/app/core`、`models` | 服务配置、跨接口共用的 Pydantic v2 数据模型。 |
-| `backend/app/agents`、`tools`、`storage` | 后续分别承载 Pydantic AI 运行上下文、确定性工具、本机 SQLite 和文件操作。 |
+| `backend/app/agents`、`tools`、`storage` | 分别承载 Pydantic AI 运行上下文、确定性工具、本机 SQLite 和文件操作。 |
 | `frontend/src/api`、`types` | HTTP 客户端与前端使用的响应类型。 |
 | `frontend/src/pages`、`components` | React 页面与可交互组件。 |
 
@@ -34,11 +34,16 @@ React 通过 HTTP 访问本机 FastAPI。开发前端为 `http://127.0.0.1:5173`
 | GET `/api/health` | 无 | 200 `{"status":"ok","service":"unilife","api_version":"1"}`。进程存活，调用无需模型密钥。 |
 | POST `/api/upload` | `multipart/form-data`，单个二进制字段 `file`。原始截图、PDF、证书和模板均通过此入口进入。 | 201 `UploadReceipt`，含 `file_id, filename, media_type, size_bytes`。上传与确认导出是两个动作。 |
 | GET `/api/assets` | 可选 `cursor` 和 `limit`（1–100，默认 50）。 | 200 `AssetPage`，`items` 和 `next_cursor`，末页游标为 null。 |
+| GET / PUT `/api/profile` | PUT 提交 `StudentProfile`。可选 `name, student_id` 用于导出命名。 | 200 当前画像。通知匹配使用年级、学院、专业、目标和自填的资格信息。 |
+| GET `/api/notices` | `is_relevant` 默认 true。可选 `cursor, limit`。 | 200，含 `archived_count, items, next_cursor`。 |
+| PUT `/api/schedule/blocks/{block_id}` | 用户手工录入的课程或考试块，正文 ID 须与路径相同。课程可附 `course_id, credits`。 | 200 `ScheduleBlock`。 |
+| PUT `/api/tasks/{task_id}/completion` | JSON `{"completed":true}` 或 false。 | 200 更新后的 `EnergyTask`。 |
+| GET `/api/exports/{export_id}` | 使用确认导出后返回的 ID。 | 200 ZIP 文件。 |
 | GET `/api/schedule` | 必填 `start, end` 日期，例如 `?start=2026-12-07&end=2026-12-14`。从起始日零点至结束日零点，包含前者。 | 200 `ScheduleView`，含 `tasks` 及与范围相交的 `blocks`。块的起止时刻用半开区间，类型区分课程、考试、任务与缓冲。 |
 | POST `/api/simulate` | JSON `SimulationRequest`，包含周一 `week_start` 及 `additions`。每项给出周课内、课外分钟数和认知负荷，可附学分及持续周数。 | 200 `WhatIfSimulationResult`。试算读取当前课表，对正式日程零写入。 |
 | POST `/api/agent/confirm/{task_id}` | 路径是审批卡 ID，与日程任务 ID 独立。JSON `ApprovalDecision` 含 `run_id, revision, decision`，决定为 `confirm` 或 `cancel`。 | 200 `ApprovalReceipt`，含相同 ID、版本和决定。同一决定重试返回原回执。确认才允许执行对应 Diff，取消时不执行。 |
 
-后续业务失败使用 `{"error":{"code":"...","message":"..."}}`。请求校验失败为 422（`invalid_request`），未知 ID 为 404（`not_found`），审批版本过期或同一卡收到相反决定为 409（`approval_conflict`），已失效的审批为 410（`approval_expired`），上传过大或格式不支持分别为 413 / 415。具体文件限制随 Stage 2 的解析器一并发布。
+业务失败使用 `{"error":{"code":"...","message":"..."}}`。请求校验失败为 422，未知 ID 为 404。决定冲突或预览后本地数据发生变化为 409，失效审批为 410。上传支持 TXT、PDF、DOCX、XLSX、PNG、JPEG，单文件上限 20 MiB，过大或格式不支持分别为 413 / 415。每次投喂最多选择 8 份文件。
 
 ## SSE
 
@@ -62,13 +67,26 @@ JSON 信封固定为 `type` 与 `payload`，每个 payload 带 `run_id`。同一
 | done | `status: completed 或 cancelled` | 终止运行，关闭流。 |
 | error | `code, message` | 已建立流后的终止错误，随后关闭流。 |
 
-一次运行恰好一个终止事件。推送范围是行动计划、工具结果和最终答复；内部推理、密钥、原始证件和文件内容不放入执行流。Stage 2 验证审批挂起和恢复，Stage 3 实现审批抽屉和工作台。
+一次运行有一个终止事件。执行轨迹展示公开的计划、步骤、摘要和获批事项。审批卡的 `permission` 为 `WRITE_CRITICAL`。确认回执表示决定已收到，最终执行结果以终止事件为准。本机服务在同一进程保留最多 128 个运行、每个运行最近 256 个事件；等待审批默认 10 分钟。断开浏览器连接时执行仍可等待。重启后历史决定可以重读，未决审批失效，旧执行流返回 410。使用单个 Uvicorn worker。
 
 例如审批事件给出 `task_id=5a872715-33ae-49e5-9e16-1cb858c69dc6` 和版本 1。学生点确认后，客户端向 `/api/agent/confirm/5a872715-33ae-49e5-9e16-1cb858c69dc6` 提交以下 JSON。点击取消则将 `decision` 设为 `cancel`。
 
 ```json
 {"run_id":"f807a278-5853-407a-8c16-21ab1b193c43","revision":1,"decision":"confirm"}
 ```
+
+## 引擎行为
+
+- **通知。** 先 PUT 个人画像，再提交文字或文件。无关通知归档；相关通知的引文与截止核验通过后，展示办理建议与正式 DDL 的差异。只有确认后才加入日程。原文缺少明确截止时先记录通知。
+- **日程。** 北京时间未来七天，工作窗口 08:00–22:00。课程、考试和其他已排任务占用时段。重叠部分按最高负荷计一次。考试或高负荷课后预留 30 分钟恢复。长任务可以分块，微启动时间包含在总量内。逾期重排优先选择精力较宽裕的日子；没排进的任务给出原因，原截止和已完成状态保留。
+- **资产和填表。** 上传后把 `file_id` 交给 Agent。证明提取的字段需能在文件文字或转写中找到，确认后增量保存。填表每次选择一个 Word 或 Excel 模板，可附文字或 PDF 要求。支持 `{{字段}}`、Word 表格空格和 Excel 表头下的空单元格。模型选择位置、资产和字段，本地读取字段值、检查缺件、生成文件名。确认 Diff 后导出填好的原格式模板、重命名附件及合并 PDF；合并上限 300 页，附件合计上限 64 MiB。
+- **负载试算。** 基线读取本周课表、学分、已排时间与常规待办。归并重叠时间，以分钟计算并返回假设（包括每天 8 小时睡眠、2 小时生活开销，基础课程每学分估算每周 60 分钟课外投入）。新增项使用输入的周学时，按五个工作日均分。强模型只生成建议；建议服务不可用时仍返回数字，`advice` 为 null。
+
+### 模型与测试
+
+在启动后端的环境中设置 `FAST_MODEL`、`STRONG_MODEL` 为 Pydantic AI 供应商模型标识，并配置对应供应商凭据。快模型负责路由、转写和信息提取；强模型负责任务拆解、字段映射和取舍建议。未单设强模型时复用快模型。上传至本地与把所选资料交给模型是两步。每个专项的指令固定，个人资料和工具结果作为当次输入。超过 2,000 字符的资料保存在本次运行目录，模型取得预览、长度与引用，可按每段 1,600 字符读取。
+
+在仓库根目录用后端环境运行 `python -m pytest backend/tests`。测试全程禁止向真实模型发请求，使用 Pydantic AI 的 TestModel 和 FunctionModel。真实 HTTP 测试会临时监听回环端口，验证浏览器断线期间的审批和重放。
 
 ## 本地验收
 
@@ -81,6 +99,6 @@ npm --prefix frontend ci
 bash scripts/dev.sh
 ```
 
-Windows 上将安装命令的解释器换为 `backend/.venv/Scripts/python.exe`，用 Git Bash 运行启动脚本，也可用该解释器直接运行 `scripts/dev.py`。打开 `http://127.0.0.1:5173`，确认显示「后端已连接」，开发者工具可看到对 8000 端口的请求。Ctrl+C 停止两个服务。运行后端测试用该解释器执行 `-m pytest backend/tests`，构建前端用 `npm --prefix frontend run build`。Pydantic AI 声明在后端的 `agent` 依赖组，Stage 2 开发时安装 `./backend[dev,agent]`。
+Windows 上将安装命令的解释器换为 `backend/.venv/Scripts/python.exe`，用 Git Bash 运行启动脚本，也可用该解释器直接运行 `scripts/dev.py`。打开 `http://127.0.0.1:5173`，确认显示「后端已连接」，开发者工具可看到对 8000 端口的请求。Ctrl+C 停止两个服务。运行后端测试用该解释器执行 `-m pytest backend/tests`，构建前端用 `npm --prefix frontend run build`。
 
 双服务运行期间，可用装有 Playwright 的项目解释器运行 `python scripts/check_web_health.py`。Windows 已安装 Edge 时可加 `--channel msedge`。这会验证浏览器实际读到的响应、CORS 响应头、断线提示和手动重试。
