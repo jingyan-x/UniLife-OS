@@ -110,7 +110,9 @@ See the [agent and algorithm design notes](docs/agent-design.en.md) for implemen
 
 ## Run it locally
 
-The new FastAPI backend handles campus notices, energy-aware scheduling, application forms, and workload simulations. The React page currently checks connectivity. After installing the dependencies, run `bash scripts/dev.sh` to start both services and open the backend’s `/docs` to explore its API. See the [v1 API contract and development setup (Chinese)](docs/API_CONTRACT.md) for model configuration and tests. The commands below start the existing Streamlit campus assistant.
+Paste a campus notice into the React workbench to see which signatures or documents you need before the deadline. Review the dates and approve them to add the tasks to your schedule. Drop in a blank Word or Excel form to check field mappings, spot missing evidence, and download the completed application. When you're considering another course, move the weekly workload sliders to see how much study time your timetable leaves.
+
+After installing the dependencies, run `bash scripts/dev.sh` to start React and FastAPI, open the workbench, and fill in your student profile. The activity drawer shows which tool is running and lets you approve or cancel proposed changes. See the [API contract and development setup (Chinese)](docs/API_CONTRACT.md) for model configuration and browser tests. The commands below start the existing Streamlit campus assistant.
 
 We recommend Python 3.12 in a virtual environment.
 

@@ -2,7 +2,7 @@ import asyncio
 
 from pydantic_ai import Agent, UsageLimits
 
-from ..models.contracts import SimulationRequest
+from ..models.contracts import SimulationOutcome, SimulationRequest
 from ..tools.documents import read_text
 from ..tools.whatif_simulator_engine import simulate_snapshot
 
@@ -43,13 +43,15 @@ async def simulate(store, models, request):
 
 
 async def what_if(deps, request):
-    source = "\n".join([request.text or "", *[await read_text(deps, key) for key in request.file_ids]])
-    scenario = await deps.infer(
-        deps.models.fast,
-        SimulationRequest,
-        "从用户给定的周一和每个新增项的周课内外分钟数提取试算输入，区分学分和分钟。",
-        deps.evidence(source),
-    )
+    scenario = request.simulation
+    if scenario is None:
+        source = "\n".join([request.text or "", *[await read_text(deps, key) for key in request.file_ids]])
+        scenario = await deps.infer(
+            deps.models.fast,
+            SimulationRequest,
+            "从用户给定的周一和每个新增项的周课内外分钟数提取试算输入，区分学分和分钟。",
+            deps.evidence(source),
+        )
     result = simulate_snapshot(deps.store, scenario)
     deps.run.emit(
         "token",
@@ -60,4 +62,5 @@ async def what_if(deps, request):
         ),
     )
     await add_advice(result, deps.models, deps.run.emit)
+    deps.run.result = SimulationOutcome(request=scenario, report=result)
     return ""

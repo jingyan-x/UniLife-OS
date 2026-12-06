@@ -6,7 +6,7 @@ from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 
 from pydantic import Field
 
-from ..models.contracts import AssetItem, AssetKind, Contract, FieldChange, Text
+from ..models.contracts import AssetItem, AssetKind, Contract, ExportResult, FieldChange, MissingResult, Text
 from ..tools.adaptive_form_engine import Template, archive, filename
 from ..tools.documents import read_text, uploaded
 from .harness import RequestError
@@ -125,6 +125,7 @@ async def fill_form(deps, request):
                 before=template.slots[m.slot].marker,
                 after={
                     "asset_id": str(m.asset_id),
+                    "asset_title": asset["title"],
                     "field": m.field,
                     "preview": value[:1] + "…" if len(value) > 1 else value,
                 },
@@ -163,7 +164,8 @@ async def fill_form(deps, request):
         attachments.append((name, UUID(asset["file_id"])))
         changes.append(FieldChange(field="附件名称", before=receipt["filename"], after=name))
     if missing:
-        return "尚缺：" + "、".join(dict.fromkeys(missing))
+        deps.run.result = MissingResult(items=list(dict.fromkeys(missing)))
+        return "尚缺：" + "、".join(deps.run.result.items)
     if not changes:
         return "没有可确认的字段或附件映射。"
     pdf_names = [name for name, _ in attachments if name.lower().endswith(".pdf")]
@@ -183,4 +185,5 @@ async def fill_form(deps, request):
     except BaseException:
         path.unlink(missing_ok=True)
         raise
+    deps.run.result = ExportResult(export_id=key)
     return f"已生成申报材料：/api/exports/{key}"

@@ -21,6 +21,7 @@ from ..models.contracts import (
     ApprovalReceipt,
     FieldChange,
     StudentProfile,
+    WorkbenchResult,
 )
 from ..storage.local import Conflict, Store
 
@@ -66,6 +67,7 @@ class Run:
     tickets: dict[UUID, Ticket] = field(default_factory=dict)
     terminal: bool = False
     worker: asyncio.Task | None = None
+    result: WorkbenchResult | None = None
 
     def emit(self, kind, **fields):
         event = EVENT.validate_python({"type": kind, "payload": {"run_id": self.id, **fields}})
@@ -185,7 +187,9 @@ class Harness:
         self.runs: dict[UUID, Run] = {}
 
     def start(self, request: AgentRequest, cursor: int = 0):
-        digest = sha256(request.model_dump_json().encode()).hexdigest()
+        # Keep the digest of v1 inbox submissions stable as optional controls are added.
+        absent_controls = {name for name in ("simulation", "action") if getattr(request, name) is None}
+        digest = sha256(request.model_dump_json(exclude=absent_controls).encode()).hexdigest()
         run = self.runs.get(request.request_id)
         if run is None:
             if cursor:
@@ -212,14 +216,20 @@ class Harness:
     async def _work(self, run, request):
         deps = UniLifeDeps(self.store, self.models, run, self.approval_timeout)
         try:
-            run.emit("plan", steps=["识别请求", "核对资料并执行对应工具"])
+            if request.simulation:
+                steps = ["读取所选周的安排", "计算新增负载", "给出取舍建议"]
+            elif request.action == "reschedule_overdue_tasks":
+                steps = ["核对逾期待办和空闲时段", "按每日精力预算拟定重排方案"]
+            else:
+                steps = ["识别请求", "核对资料并执行对应工具"]
+            run.emit("plan", steps=steps)
             deps.initial_revision, rows = self.store.snapshot("profile")
             if rows["profile"]:
                 deps.profile = StudentProfile.model_validate(rows["profile"][0])
             answer = await self.workflow(deps, request)
             if answer:
                 run.emit("token", text=deps.evidence(answer))
-            run.emit("done", status="completed")
+            run.emit("done", status="completed", result=run.result)
         except (Cancelled, asyncio.CancelledError):
             run.emit("done", status="cancelled")
         except (RequestError, Conflict) as exc:

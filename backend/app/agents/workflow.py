@@ -19,6 +19,11 @@ async def run_workflow(deps, request):
     from .notice_intel_engine import process_notice
     from .whatif import what_if
 
+    if request.simulation is not None:
+        return await deps.step("simulate", lambda: what_if(deps, request))
+    if request.action == "reschedule_overdue_tasks":
+        return await deps.step(request.action, lambda: plan_energy(deps, request, overdue=True))
+
     files = [deps.store.get("upload", key) for key in request.file_ids]
     prompt = {"request": deps.evidence(request.text or ""), "files": [f["filename"] for f in files]}
     if not request.text:

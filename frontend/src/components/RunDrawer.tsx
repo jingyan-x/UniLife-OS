@@ -1,0 +1,165 @@
+import { useEffect, useRef, useState } from 'react'
+import { API_ORIGIN } from '../api/client'
+import { campusTime } from '../api/data'
+import type { AgentRun } from '../api/useRun'
+import type { Outcome } from '../types/api'
+
+const tools: Record<string, string> = {
+  route: '识别请求',
+  notice: '核对通知与前置要求',
+  schedule: '安排任务',
+  reschedule_overdue_tasks: '重排逾期任务',
+  asset: '提取资产字段',
+  form: '填表与材料检查',
+  simulate: '计算负载变化',
+}
+const phases = {
+  idle: '等待投喂',
+  running: '执行中',
+  reconnecting: '正在重连',
+  disconnected: '连接中断',
+  completed: '已完成',
+  cancelled: '已取消',
+  error: '执行中止',
+}
+export function Download({ result }: { result: Extract<Outcome, { kind: 'export' }> }) {
+  return (
+    <a
+      className="primary download"
+      href={API_ORIGIN + '/api/exports/' + encodeURIComponent(result.export_id)}
+    >
+      下载申报材料
+    </a>
+  )
+}
+function value(v: unknown): React.ReactNode {
+  if (v == null) return '空'
+  if (Array.isArray(v)) return v.map(String).join('、')
+  if (typeof v === 'object') {
+    const row = v as Record<string, unknown>
+    if ('preview' in row)
+      return (
+        <>
+          {row.asset_title ? String(row.asset_title) + ' / ' : ''}
+          {String(row.field)} · <b>{String(row.preview)}</b>
+        </>
+      )
+    if ('start' in row && 'end' in row)
+      return (
+        <>
+          {campusTime(String(row.start))} 至 {campusTime(String(row.end))}
+        </>
+      )
+    if ('action' in row)
+      return (
+        <>
+          {String(row.action)}（{String(row.minutes)} 分钟）
+        </>
+      )
+    return JSON.stringify(v)
+  }
+  return typeof v === 'string' && /^\d{4}-\d\d-\d\dT/.test(v) ? campusTime(v) : String(v)
+}
+export function RunDrawer({ run, open, close }: { run: AgentRun; open: boolean; close: () => void }) {
+  const query = '(max-width: 850px)'
+  const [narrow, setNarrow] = useState(() => matchMedia(query).matches)
+  const dialog = useRef<HTMLDialogElement>(null)
+  useEffect(() => {
+    const media = matchMedia(query)
+    const change = () => setNarrow(media.matches)
+    media.addEventListener('change', change)
+    return () => media.removeEventListener('change', change)
+  }, [])
+  useEffect(() => {
+    if (narrow && open) dialog.current?.showModal()
+  }, [narrow, open])
+  const { view } = run
+  const status = view.approval ? '等待审批' : phases[view.phase]
+  const content = (
+    <aside aria-label="Agent 执行记录" className="trace">
+      <header className="section-heading">
+        <h2>
+          <i className="trace-ring" aria-hidden="true" />
+          执行记录
+        </h2>
+        {narrow && (
+          <button aria-label="关闭执行记录" onClick={close}>
+            ×
+          </button>
+        )}
+      </header>
+      <div className="trace-status" aria-live="polite">
+        <i className={'light ' + (view.approval ? 'pending' : view.phase)} />
+        {status}
+      </div>
+      {view.phase === 'idle' && <p className="muted">提交后可以在这里跟进每一步，查看写入前的变更。</p>}
+      {view.approval && (
+        <section className="approval" aria-label="操作审批" aria-live="polite">
+          <h3>{view.approval.summary}</h3>
+          <ul>
+            {view.approval.diff.map((d, i) => (
+              <li key={i}>
+                <strong>{d.field}</strong>
+                {d.before != null && <div className="before">原值 · {value(d.before)}</div>}
+                <div>{d.after == null ? '移除' : value(d.after)}</div>
+              </li>
+            ))}
+          </ul>
+          <div className="button-row">
+            <button
+              className="primary"
+              disabled={run.deciding}
+              onClick={() => void run.decide('confirm')}
+            >
+              确认执行
+            </button>
+            <button
+              className="secondary"
+              disabled={run.deciding}
+              onClick={() => void run.decide('cancel')}
+            >
+              取消操作
+            </button>
+          </div>
+        </section>
+      )}
+      {view.steps.length > 0 && (
+        <div className="plan">
+          <h3>行动计划</h3>
+          <ol>
+            {view.steps.map((s, i) => (
+              <li key={i}>{s}</li>
+            ))}
+          </ol>
+        </div>
+      )}
+      {view.calls.length > 0 && (
+        <ol className="trace-list">
+          {view.calls.map((c) => (
+            <li key={c.id}>
+              <strong>{tools[c.tool] || c.tool}</strong>
+              <small>{c.summary || '处理中…'}</small>
+            </li>
+          ))}
+        </ol>
+      )}
+      {view.text && (
+        <p className="answer">{view.result?.kind === 'export' ? '申报材料已打包。' : view.text}</p>
+      )}
+      {view.result?.kind === 'export' && <Download result={view.result} />}
+      {view.message && <p role="alert">{view.message}</p>}
+      {view.phase === 'disconnected' && (
+        <button className="secondary" onClick={run.reconnect}>
+          重新连接执行流
+        </button>
+      )}
+    </aside>
+  )
+  if (!narrow) return content
+  if (!open) return null
+  return (
+    <dialog className="mobile-drawer" aria-label="执行与审批" ref={dialog} onCancel={close}>
+      {content}
+    </dialog>
+  )
+}

@@ -21,6 +21,7 @@ from .models.contracts import (
 )
 from .tools.documents import MAX_BYTES, validate_upload
 from .tools.energy_scheduler_engine import day_start
+from .tools.whatif_simulator_engine import simulate_snapshot
 
 router = APIRouter(prefix="/api")
 
@@ -145,6 +146,8 @@ def completion(task_id: UUID, change: Completion, request: Request):
 
 
 @router.post("/simulate", response_model=WhatIfSimulationResult)
-async def simulate_week(value: SimulationRequest, request: Request):
+async def simulate_week(value: SimulationRequest, request: Request, include_advice: bool = True):
     h = request.app.state.harness
+    if not include_advice:
+        return simulate_snapshot(h.store, value)
     return await simulate(h.store, h.models, value)

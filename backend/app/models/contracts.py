@@ -173,11 +173,14 @@ class AgentRequest(Contract):
     request_id: UUID
     text: Text | None = None
     file_ids: list[UUID] = Field(default_factory=list, max_length=8)
+    simulation: SimulationRequest | None = None
+    action: Literal["reschedule_overdue_tasks"] | None = None
 
     @model_validator(mode="after")
     def check_input(self):
-        if not self.text and not self.file_ids:
-            raise ValueError("provide text or at least one file")
+        sources = [bool(self.text or self.file_ids), self.simulation is not None, self.action is not None]
+        if sum(sources) != 1:
+            raise ValueError("provide one inbox submission, a simulation, or a workbench action")
         return self
 
 
@@ -230,8 +233,28 @@ class TokenPayload(RunPayload):
     text: str
 
 
+class ExportResult(Contract):
+    kind: Literal["export"] = "export"
+    export_id: UUID
+
+
+class MissingResult(Contract):
+    kind: Literal["missing"] = "missing"
+    items: list[Text]
+
+
+class SimulationOutcome(Contract):
+    kind: Literal["simulation"] = "simulation"
+    request: SimulationRequest
+    report: WhatIfSimulationResult
+
+
+WorkbenchResult = Annotated[Union[ExportResult, MissingResult, SimulationOutcome], Field(discriminator="kind")]
+
+
 class DonePayload(RunPayload):
     status: Literal["completed", "cancelled"]
+    result: WorkbenchResult | None = None
 
 
 class ErrorPayload(RunPayload):

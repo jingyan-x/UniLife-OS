@@ -1,6 +1,6 @@
 import type { HealthResponse } from '../types/api'
 
-export const API_ORIGIN = 'http://127.0.0.1:8000'
+import { API_ORIGIN } from './client'
 
 export async function fetchHealth(signal: AbortSignal): Promise<HealthResponse> {
   const response = await fetch(`${API_ORIGIN}/api/health`, { signal, cache: 'no-store' })

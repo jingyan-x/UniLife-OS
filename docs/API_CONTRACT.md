@@ -2,7 +2,7 @@
 
 React 通过 HTTP 访问本机 FastAPI。开发前端为 `http://127.0.0.1:5173`，API 为 `http://127.0.0.1:8000`。健康检查走真实跨源请求。开发服务允许端口 5173 上的 `127.0.0.1` 和 `localhost` 两个浏览器来源，监听回环地址。生产打包时另行确定桌面端来源。
 
-**Stage 2 已开放下列后端接口。** React 页面目前用于检查连接，完整工作台属于 Stage 3。运行中的 `/docs` 和 `/openapi.json` 可查看路由。[Pydantic 模型](../backend/app/models/contracts.py) 定义字段、枚举和约束。业务 ID 使用 UUID，日期用 ISO 8601，时刻带 UTC 偏移。校园日界线使用北京时间。
+React 工作台通过这些接口获取学生资料、通知、日程、资产和试算结果。顶部投喂栏接收文字、粘贴的图片和拖入的文件，桌面右栏和手机审批抽屉订阅同一执行流。运行中的 `/docs` 和 `/openapi.json` 可查看路由。[Pydantic 模型](../backend/app/models/contracts.py) 定义字段、枚举和约束。业务 ID 使用 UUID，日期用 ISO 8601，时刻带 UTC 偏移。校园日界线使用北京时间。
 
 ## 领域模型
 
@@ -40,14 +40,20 @@ React 通过 HTTP 访问本机 FastAPI。开发前端为 `http://127.0.0.1:5173`
 | PUT `/api/tasks/{task_id}/completion` | JSON `{"completed":true}` 或 false。 | 200 更新后的 `EnergyTask`。 |
 | GET `/api/exports/{export_id}` | 使用确认导出后返回的 ID。 | 200 ZIP 文件。 |
 | GET `/api/schedule` | 必填 `start, end` 日期，例如 `?start=2026-12-07&end=2026-12-14`。从起始日零点至结束日零点，包含前者。 | 200 `ScheduleView`，含 `tasks` 及与范围相交的 `blocks`。块的起止时刻用半开区间，类型区分课程、考试、任务与缓冲。 |
-| POST `/api/simulate` | JSON `SimulationRequest`，包含周一 `week_start` 及 `additions`。每项给出周课内、课外分钟数和认知负荷，可附学分及持续周数。 | 200 `WhatIfSimulationResult`。试算读取当前课表，对正式日程零写入。 |
+| POST `/api/simulate` | JSON `SimulationRequest`，包含周一 `week_start` 及 `additions`。每项给出周课内、课外分钟数和认知负荷，可附学分及持续周数。 | 200 `WhatIfSimulationResult`。试算读取当前课表，对正式日程零写入。滑块预览附 `?include_advice=false`，只运行本机计算。默认值 true 保留原有建议接口。 |
 | POST `/api/agent/confirm/{task_id}` | 路径是审批卡 ID，与日程任务 ID 独立。JSON `ApprovalDecision` 含 `run_id, revision, decision`，决定为 `confirm` 或 `cancel`。 | 200 `ApprovalReceipt`，含相同 ID、版本和决定。同一决定重试返回原回执。确认才允许执行对应 Diff，取消时不执行。 |
 
 业务失败使用 `{"error":{"code":"...","message":"..."}}`。请求校验失败为 422，未知 ID 为 404。决定冲突或预览后本地数据发生变化为 409，失效审批为 410。上传支持 TXT、PDF、DOCX、XLSX、PNG、JPEG，单文件上限 20 MiB，过大或格式不支持分别为 413 / 415。每次投喂最多选择 8 份文件。
 
 ## SSE
 
-前端用 `fetch` 发起 **POST `/api/agent/stream`**，发送 `Accept: text/event-stream` 与 JSON `AgentRequest`。其中 `request_id` 是客户端生成的幂等键，`text` 与 `file_ids` 至少提供一项。服务为同一请求分配稳定的 `run_id`。相同键配不同内容返回 409。建立流后发送 UTF-8 的 `text/event-stream`，禁用缓存。以下是一个以空行结束的计划事件。
+前端用 `fetch` 发起 **POST `/api/agent/stream`**，发送 `Accept: text/event-stream` 与 JSON `AgentRequest`。其中 `request_id` 是客户端生成的幂等键。每次提交选择一种输入。
+
+- 投喂栏发送 `text`、`file_ids` 中的一项或两项，由模型路由。
+- 推演面板点击「听取取舍建议」会发送完整的 `simulation: SimulationRequest`，按滑块选值计算并流式返回建议。
+- 日程中的重排按钮发送 `action: "reschedule_overdue_tasks"`，直接检查逾期任务。重排涉及写入时，仍须确认。
+
+服务为同一请求分配稳定的 `run_id`。相同键配不同内容返回 409。建立流后发送 UTF-8 的 `text/event-stream`，禁用缓存。以下是一个以空行结束的计划事件。
 
 ```text
 id: 1
@@ -64,7 +70,7 @@ JSON 信封固定为 `type` 与 `payload`，每个 payload 带 `run_id`。同一
 | tool_result | `call_id, ok, summary` | 对应开始事件，提供脱敏摘要。 |
 | hitl_required | `task_id, revision, summary, diff` | 流可保持连接，运行挂起等待决定。`diff` 每项含 `field, before, after`。 |
 | token | `text` | 追加面向用户的可见回答。 |
-| done | `status: completed 或 cancelled` | 终止运行，关闭流。 |
+| done | `status: completed 或 cancelled`，可选 `result` | 终止运行，关闭流。完成时结果可携带 `kind=export, export_id`、`kind=missing, items` 或 `kind=simulation, request, report`，分别显示下载、缺件和量化对照。 |
 | error | `code, message` | 已建立流后的终止错误，随后关闭流。 |
 
 一次运行有一个终止事件。执行轨迹展示公开的计划、步骤、摘要和获批事项。审批卡的 `permission` 为 `WRITE_CRITICAL`。确认回执表示决定已收到，最终执行结果以终止事件为准。本机服务在同一进程保留最多 128 个运行、每个运行最近 256 个事件；等待审批默认 10 分钟。断开浏览器连接时执行仍可等待。重启后历史决定可以重读，未决审批失效，旧执行流返回 410。使用单个 Uvicorn worker。
@@ -102,3 +108,9 @@ bash scripts/dev.sh
 Windows 上将安装命令的解释器换为 `backend/.venv/Scripts/python.exe`，用 Git Bash 运行启动脚本，也可用该解释器直接运行 `scripts/dev.py`。打开 `http://127.0.0.1:5173`，确认显示「后端已连接」，开发者工具可看到对 8000 端口的请求。Ctrl+C 停止两个服务。运行后端测试用该解释器执行 `-m pytest backend/tests`，构建前端用 `npm --prefix frontend run build`。
 
 双服务运行期间，可用装有 Playwright 的项目解释器运行 `python scripts/check_web_health.py`。Windows 已安装 Edge 时可加 `--channel msedge`。这会验证浏览器实际读到的响应、CORS 响应头、断线提示和手动重试。
+
+### 工作台浏览器验收
+
+在仓库根目录，使用后端虚拟环境安装 `python -m pip install -e "./backend[dev,browser]"`，并执行 `npm --prefix frontend ci`。安装 Playwright Chromium（`python -m playwright install chromium`），或在 PowerShell 指定已安装的 Edge（`$env:UNILIFE_BROWSER_CHANNEL='msedge'`）。停止已有的 5173 开发服务，然后运行 `python -m pytest frontend/tests`。用例自行启动 Vite 和独立数据目录下的 FastAPI，以 Pydantic AI FunctionModel 代替外部模型，对浏览器、HTTP、文件和数据库进行端到端验收。
+
+浏览器会保存个人资料，分别取消和确认通知，刷新后接回审批，上传 Word、Excel 和证明 PDF，下载并重新打开 ZIP 中的文件，也会录入一门课程再比较新增负载。可附 `--basetemp=tmp/stage3-browser` 将各流程截图放在指定的独立测试目录。工作台用会话存储暂存未完成的请求，连接中断后从事件编号续读，刷新标签页时从同一请求重放；终止事件会清除暂存请求。

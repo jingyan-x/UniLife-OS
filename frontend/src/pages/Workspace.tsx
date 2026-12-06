@@ -1,16 +1,179 @@
+import { useEffect, useState } from 'react'
+import companion from '../../../static/campus-companion.webp'
+import { api, ApiError, explain } from '../api/client'
+import { useRun } from '../api/useRun'
+import { Inbox } from '../components/Inbox'
+import { ProfileDialog } from '../components/ProfileDialog'
+import { RunDrawer } from '../components/RunDrawer'
 import { ServiceStatus } from '../components/ServiceStatus'
+import type { Outcome, Profile } from '../types/api'
+import { Agenda } from './Agenda'
+import { Assets } from './Assets'
+import { Simulation } from './Simulation'
 
+const views = { agenda: '情报与日程', assets: '数字资产', simulation: '负载推演' }
+type View = keyof typeof views
 export function Workspace() {
+  const [view, setView] = useState<View>('agenda')
+  const [visited, setVisited] = useState<View[]>(['agenda'])
+  function select(next: View) {
+    setView(next)
+    setVisited((current) => (current.includes(next) ? current : [...current, next]))
+  }
+  const [revision, setRevision] = useState(0)
+  const [profileAttempt, setProfileAttempt] = useState(0)
+  const [profile, setProfile] = useState<Profile | null>()
+  const [profileError, setProfileError] = useState('')
+  const [editing, setEditing] = useState(false)
+  const [drawer, setDrawer] = useState(false)
+  const [forms, setForms] = useState<Outcome | null>()
+  const [simulation, setSimulation] = useState<Extract<Outcome, { kind: 'simulation' }>>()
+  function refresh() {
+    setRevision((n) => n + 1)
+    setSimulation(undefined)
+  }
+  useEffect(() => {
+    const c = new AbortController()
+    setProfileError('')
+    api<Profile>('/profile', { signal: c.signal })
+      .then((p) => {
+        if (!c.signal.aborted) setProfile(p)
+      })
+      .catch((e) => {
+        if (!c.signal.aborted) {
+          if (e instanceof ApiError && e.status === 404) setProfile(null)
+          else setProfileError(explain(e))
+        }
+      })
+    return () => c.abort()
+  }, [profileAttempt])
+  const run = useRun((event) => {
+    if (event.type === 'tool_start') {
+      const tool = event.payload.tool
+      if (['notice', 'schedule', 'reschedule_overdue_tasks'].includes(tool)) select('agenda')
+      else if (tool === 'form' || tool === 'asset') {
+        select('assets')
+        setForms(null)
+      } else if (tool === 'simulate') select('simulation')
+    } else if (event.type === 'hitl_required') setDrawer(true)
+    else if (event.type === 'done' && event.payload.status === 'completed') {
+      const result = event.payload.result
+      if (result?.kind === 'simulation') setSimulation(result)
+      else {
+        refresh()
+        if (result) setForms(result)
+      }
+    }
+  })
+  useEffect(() => {
+    if (run.view.phase === 'error' || run.view.phase === 'disconnected') setDrawer(true)
+  }, [run.view.phase])
+  const today = new Intl.DateTimeFormat('zh-CN', {
+    timeZone: 'Asia/Shanghai',
+    month: 'long',
+    day: 'numeric',
+    weekday: 'long',
+  }).format(new Date())
+  const retry = () => {
+    setProfileAttempt((n) => n + 1)
+    refresh()
+  }
   return (
-    <main className="mx-auto w-full max-w-3xl px-6 pb-16 pt-[12vh] sm:px-12">
-      <header className="mb-11 flex items-center gap-5">
-        <span aria-hidden="true" className="unilife-ring shrink-0" />
-        <div>
-          <p className="mb-1 text-sm tracking-wide text-[#68594d]">本地工作台</p>
-          <h1 className="font-serif text-4xl font-bold tracking-tight sm:text-5xl">UniLife OS</h1>
+    <div className="workspace">
+      <header className="mast">
+        <div className="brand">
+          <span className="unilife-ring" aria-hidden="true" />
+          UniLife OS
+        </div>
+        <div className="mast-actions">
+          <ServiceStatus onRetry={retry} />
+          <button
+            className="profile-btn"
+            disabled={profile === undefined || run.busy}
+            onClick={() => setEditing(true)}
+          >
+            个人资料
+          </button>
         </div>
       </header>
-      <ServiceStatus />
-    </main>
+      <main>
+        <div className="hero">
+          <div className="hero-title">
+            <p>{today}</p>
+            <h1>校园工作台</h1>
+          </div>
+          <div className="hero-art" aria-hidden="true">
+            <span className="orbit" />
+            <span className="unilife-ring" />
+            <img src={companion} alt="" />
+          </div>
+        </div>
+        <Inbox busy={run.busy} start={run.start} />
+        {profile === null && (
+          <div className="setup">
+            <span>先补上学院、年级和精力预算，让通知和日程适合你。</span>
+            <button className="text-btn" disabled={run.busy} onClick={() => setEditing(true)}>
+              填写个人资料
+            </button>
+          </div>
+        )}
+        {profileError && (
+          <p role="alert">
+            {profileError} <button onClick={retry}>重新加载资料</button>
+          </p>
+        )}
+        <div className="workarea">
+          <section className="views" aria-label="工作视图">
+            <nav className="view-nav" aria-label="工作视图切换">
+              {(Object.keys(views) as View[]).map((v) => (
+                <button key={v} onClick={() => select(v)} aria-current={view === v ? 'page' : undefined}>
+                  {views[v]}
+                </button>
+              ))}
+            </nav>
+            <div hidden={view !== 'agenda'}>
+              <Agenda
+                revision={revision}
+                refresh={refresh}
+                busy={run.busy}
+                reschedule={() => run.start({ action: 'reschedule_overdue_tasks' })}
+              />
+            </div>
+            {visited.includes('assets') && (
+              <div hidden={view !== 'assets'}>
+                <Assets revision={revision} result={forms} refresh={refresh} />
+              </div>
+            )}
+            {visited.includes('simulation') && (
+              <div hidden={view !== 'simulation'}>
+                <Simulation
+                  key={simulation ? JSON.stringify(simulation.request) : 'draft'}
+                  result={simulation}
+                  revision={revision}
+                  hasProfile={!!profile}
+                  busy={run.busy}
+                  advise={(scenario) => run.start({ simulation: scenario })}
+                />
+              </div>
+            )}
+          </section>
+          <button className="mobile-trigger" onClick={() => setDrawer(true)}>
+            执行记录{run.view.approval && ' · 待审批'}
+          </button>
+          <RunDrawer run={run} open={drawer} close={() => setDrawer(false)} />
+        </div>
+      </main>
+      {editing && (
+        <ProfileDialog
+          profile={profile ?? null}
+          close={() => setEditing(false)}
+          saved={(p) => {
+            setProfile(p)
+            setEditing(false)
+            refresh()
+          }}
+        />
+      )}
+    </div>
   )
 }

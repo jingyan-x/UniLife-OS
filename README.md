@@ -110,7 +110,9 @@ flowchart TD
 
 ## 在本机试一下
 
-新版 FastAPI 后端已接入通知、精力排程、材料填报和负载试算。React 页面目前用于检查连接。安装前后端依赖后，运行 `bash scripts/dev.sh` 即可一起启动，后端接口可在 `/docs` 查看。模型配置、Windows 命令和测试方法见 [接口契约](docs/API_CONTRACT.md)。下方命令启动已有的 Streamlit 校园助手。
+新版 React 工作台从一条群通知或一份文件开始。把报名通知贴进去，可以先看哪些证明要提前办，再确认加入日程。拖入空白 Word 或 Excel，可以核对字段来源、补齐缺件，下载申报包。想多选一门课时，拖动每周投入的滑块，就能看到自己的课表还剩多少自习时间。
+
+安装依赖后，运行 `bash scripts/dev.sh` 启动 React 和 FastAPI，打开工作台并填写个人资料。右侧执行记录会显示 Agent 用了哪个工具、哪一步需要你确认。模型配置、Windows 命令与浏览器验收方法见[接口契约](docs/API_CONTRACT.md)。下方命令启动已有的 Streamlit 校园助手。
 
 建议用 Python 3.12，装在虚拟环境里。
 
