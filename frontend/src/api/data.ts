@@ -84,4 +84,19 @@ const timeFormat = new Intl.DateTimeFormat('zh-CN', {
 export function campusTime(value: string) {
   return timeFormat.format(new Date(value))
 }
+const clockFormat = new Intl.DateTimeFormat('zh-CN', {
+  timeZone: 'Asia/Shanghai',
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23',
+})
+export function dayInterval(start: string, end: string, day: string) {
+  const a = new Date(start),
+    z = new Date(end)
+  return (
+    (campusDate(a) < day ? '00:00' : clockFormat.format(a)) +
+    '–' +
+    (campusDate(z) > day ? '24:00' : clockFormat.format(z))
+  )
+}
 export const loadLabels = { low: '低负荷', medium: '中负荷', high: '高负荷' }

@@ -7,16 +7,91 @@ import signal
 import socket
 import sqlite3
 import subprocess
+import threading
 import time
 from contextlib import contextmanager
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from uuid import uuid4
 
 import httpx
+import pytest
+
+
+@pytest.fixture
+def model_origin():
+    """A local OpenAI-compatible provider across the executable's actual process boundary."""
+
+    class Provider(BaseHTTPRequestHandler):
+        def do_POST(self):
+            req = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            base = {"id": "chatcmpl-fixture", "created": 1, "model": req["model"]}
+            if req.get("stream"):
+
+                def chunk(delta, finish=None):
+                    event = dict(
+                        base,
+                        object="chat.completion.chunk",
+                        choices=[dict(index=0, delta=delta, finish_reason=finish)],
+                    )
+                    return "data: " + json.dumps(event) + "\n\n"
+
+                text = (
+                    chunk({"role": "assistant", "content": "收到。"})
+                    + chunk({}, "stop")
+                    + "data: [DONE]\n\n"
+                )
+                mime = "text/event-stream"
+            else:
+                message = {"role": "assistant", "content": "建议保留周末自习。"}
+                finish = "stop"
+                for tool in req.get("tools", []):
+                    fn = tool["function"]
+                    if "items" in fn["parameters"].get("properties", {}):
+                        args = {
+                            "items": [dict(kind="fact", title="省赛二等奖", evidence="我拿了省赛二等奖")]
+                        }
+                        message = {
+                            "role": "assistant",
+                            "tool_calls": [
+                                {
+                                    "id": "call_memory",
+                                    "type": "function",
+                                    "function": {"name": fn["name"], "arguments": json.dumps(args)},
+                                }
+                            ],
+                        }
+                        finish = "tool_calls"
+                text = json.dumps(
+                    dict(
+                        base,
+                        object="chat.completion",
+                        choices=[dict(index=0, message=message, finish_reason=finish)],
+                    )
+                )
+                mime = "application/json"
+            encoded = text.encode()
+            self.send_response(200)
+            self.send_header("Content-Type", mime)
+            self.send_header("Content-Length", str(len(encoded)))
+            self.end_headers()
+            self.wfile.write(encoded)
+
+        def log_message(self, *_):
+            pass
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), Provider) as server:
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            yield f"http://127.0.0.1:{server.server_port}/v1"
+        finally:
+            server.shutdown()
+            thread.join()
 
 
 @contextmanager
-def running(executable: Path, cwd: Path, data: Path):
+def running(executable: Path, cwd: Path, data: Path, origin=None):
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
@@ -31,6 +106,14 @@ def running(executable: Path, cwd: Path, data: Path):
         PATH=os.defpath if os.name != "nt" else str(Path(os.environ["SystemRoot"]) / "System32"),
     )
     log = cwd.parent / f"sidecar-{port}.log"
+    if origin:
+        env.update(
+            FAST_MODEL="openai-chat:gpt-4o-mini",
+            STRONG_MODEL="openai-chat:gpt-4o-mini",
+            OPENAI_BASE_URL=origin,
+            OPENAI_API_KEY="local-fixture",
+            NO_PROXY="127.0.0.1,localhost",
+        )
     flags = subprocess.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0
     with log.open("wb") as output:
         child = subprocess.Popen(
@@ -79,7 +162,7 @@ def running(executable: Path, cwd: Path, data: Path):
                 child.wait(timeout=10)
 
 
-def test_standalone_health_writes_restart_and_isolation(tmp_path):
+def test_standalone_health_writes_restart_and_isolation(tmp_path, model_origin):
     name = "unilife-backend.exe" if os.name == "nt" else "unilife-backend"
     built = Path(__file__).resolve().parents[1] / "dist" / name
     assert built.is_file(), "Build the sidecar with python backend/build_sidecar.py first"
@@ -99,7 +182,7 @@ def test_standalone_health_writes_restart_and_isolation(tmp_path):
         daily_energy_budget=300,
     )
     proof = b"Independent sidecar upload"
-    with running(executable, cwd, data) as api:
+    with running(executable, cwd, data, model_origin) as api:
         assert api.get("/api/profile").status_code == 404
         assert api.put("/api/profile", json=profile).status_code == 200
         upload = api.post("/api/upload", files={"file": ("proof.txt", proof, "text/plain")})
@@ -129,6 +212,15 @@ def test_standalone_health_writes_restart_and_isolation(tmp_path):
         trial.raise_for_status()
         assert trial.json()["delta"]["weekly_free_study_hours"] == -2.5
         assert trial.json()["advice"], "The frozen model runtime did not produce advice"
+        session = api.post("/api/chat/sessions").json()["id"]
+        chat = api.post(
+            "/api/agent/stream",
+            json={"request_id": str(uuid4()), "session_id": session, "text": "我拿了省赛二等奖"},
+        )
+        log = [json.loads(line[6:]) for line in chat.text.splitlines() if line.startswith("data: ")]
+        assert log[-1]["type"] == "done", log
+        item = next(e["payload"]["memory"]["id"] for e in log if e["type"] == "memory_suggestion")
+        assert api.put("/api/chat/memories/" + item, json={"decision": "remember"}).status_code == 200
 
     database = data / "workbench.sqlite3"
     assert database.is_file()
@@ -141,7 +233,11 @@ def test_standalone_health_writes_restart_and_isolation(tmp_path):
     assert (data / "uploads" / file_id).read_bytes() == proof
     with running(executable, cwd, data) as restarted:
         assert restarted.get("/api/profile").json()["id"] == profile["id"]
+        transcript = restarted.get("/api/chat/sessions/" + session).json()
+        assert transcript["turns"][0]["assistant_text"] == "收到。"
+        assert transcript["memories"][0]["status"] == "saved"
     with running(executable, cwd, tmp_path / "用户资料 B") as isolated:
         assert isolated.get("/api/profile").status_code == 404
+        assert isolated.get("/api/chat/sessions").json() == []
     assert list(install.iterdir()) == [executable]
     assert not list(cwd.iterdir())

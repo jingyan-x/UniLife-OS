@@ -68,8 +68,18 @@ class Run:
     terminal: bool = False
     worker: asyncio.Task | None = None
     result: WorkbenchResult | None = None
+    session_id: UUID | None = None
+    finish_chat: Callable | None = None
+    chunks: list[str] = field(default_factory=list)
 
     def emit(self, kind, **fields):
+        if self.finish_chat:
+            if kind == "token":
+                self.chunks.append(fields["text"])
+            elif kind in ("done", "error"):
+                finish, self.finish_chat = self.finish_chat, None
+                finish("".join(self.chunks), fields.get("status", "error"), self.result)
+                self.chunks.clear()
         event = EVENT.validate_python({"type": kind, "payload": {"run_id": self.id, **fields}})
         self.seq += 1
         self.events.append((self.seq, EVENT.dump_json(event)))
@@ -145,7 +155,7 @@ class UniLifeDeps:
             artifact = self.store.compact(text, self.run.id)
             if isinstance(artifact, dict):
                 summary = f"输出已保存 · {artifact['characters']} 字符 · {artifact['artifact_id']}"
-        self.run.emit("tool_result", call_id=call_id, ok=True, summary=summary)
+        self.run.emit("tool_result", call_id=call_id, tool=name, ok=True, summary=summary)
         return result
 
     async def infer(self, model, output, instructions, prompt):
@@ -162,18 +172,20 @@ class UniLifeDeps:
         @agent.tool
         def read_output(ctx: RunContext[UniLifeDeps], artifact_id: UUID, offset: int = 0) -> str:
             """Read up to 1600 characters from an output belonging to this run."""
-            path = ctx.deps.store.root / "outputs" / str(ctx.deps.run.id) / str(artifact_id)
-            if not path.is_file() or offset < 0 or offset > path.stat().st_size:
-                return "无此资料或偏移无效。"
-            with path.open(encoding="utf-8") as stream:
-                # Offset is in characters, not UTF-8 bytes.
-                stream.read(offset)
-                return stream.read(1600)
+            return ctx.deps.read_output(artifact_id, offset)
 
         result = await asyncio.wait_for(
             agent.run(prompt, deps=self, usage_limits=UsageLimits(request_limit=12)), 90
         )
         return result.output
+
+    def read_output(self, artifact_id: UUID, offset: int):
+        path = self.store.root / "outputs" / str(self.run.id) / str(artifact_id)
+        if not path.is_file() or offset < 0 or offset > path.stat().st_size:
+            return "无此资料或偏移无效。"
+        with path.open(encoding="utf-8") as stream:
+            stream.read(offset)
+            return stream.read(1600)
 
     def evidence(self, text: str) -> str:
         result = self.store.compact(text, self.run.id)
@@ -188,7 +200,7 @@ class Harness:
 
     def start(self, request: AgentRequest, cursor: int = 0):
         # Keep the digest of v1 inbox submissions stable as optional controls are added.
-        absent_controls = {name for name in ("simulation", "action") if getattr(request, name) is None}
+        absent_controls = {name for name in ("simulation", "action", "session_id", "workspace_view", "view_week") if getattr(request, name) is None}
         digest = sha256(request.model_dump_json(exclude=absent_controls).encode()).hexdigest()
         run = self.runs.get(request.request_id)
         if run is None:
@@ -199,13 +211,17 @@ class Harness:
                 if finished is None:
                     raise RequestError(429, "busy", "正在运行的任务过多。")
                 del self.runs[finished]
-            run = Run(uuid4(), digest)
-            prior = self.store.claim(request.request_id, digest, run.id)
+            if request.session_id and any(r.session_id == request.session_id and not r.terminal for r in self.runs.values()):
+                raise RequestError(409, "session_busy", "这段对话还有一条消息正在处理。")
+            run = Run(uuid4(), digest, session_id=request.session_id)
+            prior = self.store.claim(request.request_id, digest, run.id, request.session_id, request.text)
             if prior:
                 if prior[0] != digest:
                     raise RequestError(409, "request_conflict", "同一请求编号的内容不同。")
                 raise RequestError(410, "stream_expired", "该运行的重放窗口已关闭。")
             self.runs[request.request_id] = run
+            if request.session_id:
+                run.finish_chat = lambda text, status, result: self.store.chat.finish(request.request_id, text, status, result)
             run.worker = asyncio.create_task(self._work(run, request))
         if run.digest != digest:
             raise RequestError(409, "request_conflict", "同一请求编号的内容不同。")
@@ -216,7 +232,9 @@ class Harness:
     async def _work(self, run, request):
         deps = UniLifeDeps(self.store, self.models, run, self.approval_timeout)
         try:
-            if request.simulation:
+            if request.session_id:
+                steps = ["读取本次对话与已记住的偏好", "回复或调用工作台工具"]
+            elif request.simulation:
                 steps = ["读取所选周的安排", "计算新增负载", "给出取舍建议"]
             elif request.action == "reschedule_overdue_tasks":
                 steps = ["核对逾期待办和空闲时段", "按每日精力预算拟定重排方案"]

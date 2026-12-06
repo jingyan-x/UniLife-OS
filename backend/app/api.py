@@ -20,7 +20,8 @@ from .models.contracts import (
     WhatIfSimulationResult,
 )
 from .tools.documents import MAX_BYTES, validate_upload
-from .tools.energy_scheduler_engine import day_start
+from .tools.calendar import schedule_view
+from .models.chat import Memory, MemoryDecision
 from .tools.whatif_simulator_engine import simulate_snapshot
 
 router = APIRouter(prefix="/api")
@@ -106,18 +107,38 @@ def fixed_block(block_id: UUID, value: ScheduleBlock, request: Request):
 
 @router.get("/schedule", response_model=ScheduleView)
 def schedule(start: date, end: date, request: Request):
-    if end <= start:
-        raise RequestError(422, "invalid_request", "结束日期必须晚于起始日期。")
-    _, rows = request.app.state.harness.store.snapshot("block", "task")
-    a, z = day_start(start), day_start(end)
-    blocks = [
-        b for row in rows["block"] if (b := ScheduleBlock.model_validate(row)).start < z and b.end > a
-    ]
-    ids = {b.task_id for b in blocks}
-    tasks = [
-        t for row in rows["task"] if (t := EnergyTask.model_validate(row)).id in ids or a <= t.deadline < z
-    ]
-    return ScheduleView(tasks=tasks, blocks=sorted(blocks, key=lambda b: b.start))
+    return schedule_view(request.app.state.harness.store, start, end)
+
+
+@router.post("/chat/sessions", status_code=201)
+def new_session(request: Request):
+    return request.app.state.harness.store.chat.create()
+
+
+@router.get("/chat/sessions")
+def sessions(request: Request):
+    return request.app.state.harness.store.chat.sessions()
+
+
+@router.get("/chat/sessions/{session_id}")
+def history(session_id: UUID, request: Request):
+    harness = request.app.state.harness
+    history = harness.store.chat.history(session_id)
+    for turn in history["turns"]:
+        live = harness.runs.get(UUID(turn["request_id"]))
+        if turn["status"] == "running" and (not live or live.terminal):
+            turn["status"] = "interrupted"
+    return history
+
+
+@router.get("/chat/memories", response_model=list[Memory])
+def saved_memories(request: Request):
+    return request.app.state.harness.store.snapshot("memory")[1]["memory"]
+
+
+@router.put("/chat/memories/{key}", response_model=Memory)
+def decide_memory(key: UUID, value: MemoryDecision, request: Request):
+    return request.app.state.harness.store.chat.decide(key, value.decision)
 
 
 @router.get("/exports/{export_id}")

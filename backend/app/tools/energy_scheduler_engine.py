@@ -39,7 +39,7 @@ def day_totals(blocks, left):
         start, end = max(block.start, left), min(block.end, right)
         if start >= end:
             continue
-        weight = {"exam": 3, "buffer": 0}.get(block.kind, WEIGHT[block.cognitive_load])
+        weight = {"exam": 3, "buffer": 0, "preference": 0}.get(block.kind, WEIGHT[block.cognitive_load])
         edges.extend([(start, weight, 1), (end, weight, -1)])
     active = [0, 0, 0, 0]
     previous = left

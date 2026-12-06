@@ -46,12 +46,13 @@ export interface Block {
   credits?: number | null
   course_id?: string | null
   title: string
-  kind: 'class' | 'exam' | 'task' | 'buffer'
+  kind: 'class' | 'exam' | 'task' | 'buffer' | 'preference'
   start: string
   end: string
   cognitive_load: Load
 }
 export interface Schedule {
+  conflicts: string[]
   tasks: Task[]
   blocks: Block[]
 }
@@ -89,6 +90,9 @@ export type Outcome =
   | { kind: 'missing'; items: string[] }
   | { kind: 'simulation'; request: Scenario; report: Simulation }
 export type AgentInput = {
+  session_id?: string
+  workspace_view?: 'agenda' | 'assets' | 'simulation'
+  view_week?: string
   text?: string
   file_ids?: string[]
   simulation?: Scenario
@@ -103,10 +107,38 @@ export interface Approval {
   diff: { field: string; before: unknown; after: unknown }[]
 }
 export type RunEvent =
+  | { type: 'memory_suggestion'; payload: { memory: ChatMemory } }
   | { type: 'plan'; payload: { steps: string[] } }
   | { type: 'tool_start'; payload: { call_id: string; tool: string } }
-  | { type: 'tool_result'; payload: { call_id: string; ok: boolean; summary: string } }
+  | { type: 'tool_result'; payload: { call_id: string; tool?: string; ok: boolean; summary: string } }
   | { type: 'hitl_required'; payload: Approval }
   | { type: 'token'; payload: { text: string } }
   | { type: 'done'; payload: { status: 'completed' | 'cancelled'; result?: Outcome | null } }
   | { type: 'error'; payload: { code: string; message: string } }
+
+export interface ChatMemory {
+  id: string
+  session_id: string
+  request_id: string
+  kind: 'unavailable' | 'preference' | 'fact'
+  status: 'pending' | 'saved' | 'ignored' | 'undone'
+  title: string
+  evidence: string
+  weekdays: number[]
+  start_minute: number | null
+  end_minute: number | null
+}
+export interface SessionSummary {
+  id: string
+  title: string
+}
+export interface SessionHistory extends SessionSummary {
+  turns: {
+    request_id: string
+    user_text: string
+    assistant_text: string
+    status: string
+    result?: Outcome | null
+  }[]
+  memories: ChatMemory[]
+}

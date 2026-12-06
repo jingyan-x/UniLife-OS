@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { api, ApiError, explain, json } from './client'
 import { readStream } from './stream'
-import type { AgentInput, AgentRequest, Approval, Outcome, RunEvent } from '../types/api'
+import type { AgentInput, AgentRequest, Approval, Outcome, RunEvent, ChatMemory } from '../types/api'
 
 interface Trace {
   id: string
@@ -17,8 +17,9 @@ interface RunView {
   text: string
   message?: string
   result?: Outcome | null
+  suggestions: ChatMemory[]
 }
-const empty: RunView = { phase: 'idle', steps: [], calls: [], text: '' }
+const empty: RunView = { phase: 'idle', steps: [], calls: [], text: '', suggestions: [] }
 const key = 'unilife.pending-run.v1'
 function restored(): AgentRequest | null {
   try {
@@ -37,6 +38,8 @@ function persist(request: AgentRequest | null) {
 }
 function apply(state: RunView, event: RunEvent): RunView {
   switch (event.type) {
+    case 'memory_suggestion':
+      return { ...state, suggestions: [...state.suggestions, event.payload.memory] }
     case 'plan':
       return { ...state, steps: event.payload.steps }
     case 'tool_start':
@@ -69,7 +72,7 @@ function apply(state: RunView, event: RunEvent): RunView {
       return { ...state, phase: 'error', approval: undefined, message: event.payload.message }
   }
 }
-export function useRun(onEvent: (event: RunEvent) => void) {
+export function useRun(onEvent: (event: RunEvent, request: AgentRequest) => void) {
   const [request, setRequest] = useState<AgentRequest | null>(restored)
   const [view, setView] = useState<RunView>(empty)
   const [attempt, setAttempt] = useState(0)
@@ -94,7 +97,7 @@ export function useRun(onEvent: (event: RunEvent) => void) {
             active.current = false
           }
           setView((s) => apply({ ...s, phase: 'running' }, event))
-          callback.current(event)
+          callback.current(event, request!)
         })
       } catch (e) {
         if (controller.signal.aborted) return
@@ -149,6 +152,7 @@ export function useRun(onEvent: (event: RunEvent) => void) {
     }
   }
   return {
+    request,
     view,
     busy: active.current,
     start,

@@ -29,17 +29,20 @@ export function Simulation({
   hasProfile,
   advise,
   revision,
+  onWeek,
 }: {
   result?: Result
   busy: boolean
   hasProfile: boolean
   advise: (v: Scenario) => void
   revision: number
+  onWeek: (week: string) => void
 }) {
   const [scenario, setScenario] = useState<Scenario>(
     () => result?.request ?? { week_start: monday(), additions: [course] },
   )
   const [preview, setPreview] = useState<{ key: string; report?: Report; error?: string }>()
+  useEffect(() => onWeek(scenario.week_start), [onWeek, scenario.week_start])
   const [retry, setRetry] = useState(0)
   const key = JSON.stringify(scenario)
   const sameResult =

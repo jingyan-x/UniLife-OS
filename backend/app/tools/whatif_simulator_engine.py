@@ -10,6 +10,7 @@ from ..models.contracts import (
     WhatIfSimulationResult,
 )
 from .energy_scheduler_engine import WEIGHT, clip_minutes, day_start, day_totals
+from .calendar import reserved_blocks
 
 
 def _spread(total, days):
@@ -75,14 +76,27 @@ def calculate(request, tasks, blocks, budget):
 
 
 def simulate_snapshot(store, request):
-    _, rows = store.snapshot("profile", "task", "block")
+    _, rows = store.snapshot("profile", "task", "block", "memory")
     if not rows["profile"]:
         from ..agents.harness import RequestError
 
         raise RequestError(422, "profile_required", "请先设置每日精力预算。")
-    return calculate(
+    blocks = [ScheduleBlock.model_validate(b) for b in rows["block"]]
+    # Only the 14-hour study window can be displaced. Night-time is reserved in the baseline.
+    windows = reserved_blocks(rows["memory"], request.week_start, request.week_start + timedelta(days=7))
+    for i in range(7):
+        day = day_start(request.week_start + timedelta(days=i))
+        for window in windows:
+            start = max(day + timedelta(hours=8), window.start)
+            end = min(day + timedelta(hours=22), window.end)
+            if start < end:
+                blocks.append(window.model_copy(update={"start": start, "end": end}))
+    result = calculate(
         request,
         [EnergyTask.model_validate(t) for t in rows["task"]],
-        [ScheduleBlock.model_validate(b) for b in rows["block"]],
+        blocks,
         rows["profile"][0]["daily_energy_budget"],
     )
+    if windows:
+        result.assumptions.append("已记住的固定安排占用 08:00–22:00 内的可用时间，重叠部分只计一次。")
+    return result

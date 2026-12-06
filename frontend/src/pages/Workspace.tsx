@@ -5,6 +5,7 @@ import { useRun } from '../api/useRun'
 import { Inbox } from '../components/Inbox'
 import { ProfileDialog } from '../components/ProfileDialog'
 import { RunDrawer } from '../components/RunDrawer'
+import { ChatPanel } from '../components/ChatPanel'
 import { ServiceStatus } from '../components/ServiceStatus'
 import type { Outcome, Profile } from '../types/api'
 import { Agenda } from './Agenda'
@@ -26,6 +27,15 @@ export function Workspace() {
   const [profileError, setProfileError] = useState('')
   const [editing, setEditing] = useState(false)
   const [drawer, setDrawer] = useState(false)
+  const [collapsed, setCollapsed] = useState(false)
+  const [mode, setMode] = useState<'chat' | 'trace'>('chat')
+  const [agendaWeek, setAgendaWeek] = useState<string>()
+  const [simulationWeek, setSimulationWeek] = useState<string>()
+  function openPane(next: 'chat' | 'trace') {
+    setMode(next)
+    setCollapsed(false)
+    setDrawer(true)
+  }
   const [forms, setForms] = useState<Outcome | null>()
   const [simulation, setSimulation] = useState<Extract<Outcome, { kind: 'simulation' }>>()
   function refresh() {
@@ -47,19 +57,37 @@ export function Workspace() {
       })
     return () => c.abort()
   }, [profileAttempt])
-  const run = useRun((event) => {
-    if (event.type === 'tool_start') {
+  const run = useRun((event, request) => {
+    if (event.type === 'plan') {
+      setMode(request.session_id ? 'chat' : 'trace')
+      setCollapsed(false)
+    } else if (event.type === 'tool_start') {
       const tool = event.payload.tool
-      if (['notice', 'schedule', 'reschedule_overdue_tasks'].includes(tool)) select('agenda')
-      else if (tool === 'form' || tool === 'asset') {
+      if (['notice', 'schedule', 'reschedule_overdue_tasks', 'query_schedule'].includes(tool))
+        select('agenda')
+      else if (tool === 'form' || tool === 'asset' || tool === 'query_assets') {
         select('assets')
         setForms(null)
       } else if (tool === 'simulate') select('simulation')
-    } else if (event.type === 'hitl_required') setDrawer(true)
+    } else if (event.type === 'hitl_required') openPane(request.session_id ? 'chat' : 'trace')
+    else if (
+      event.type === 'tool_result' &&
+      request.session_id &&
+      event.payload.ok &&
+      ['asset', 'notice', 'schedule', 'reschedule_overdue_tasks'].includes(event.payload.tool || '')
+    )
+      refresh()
+    else if (
+      request.session_id &&
+      (event.type === 'error' || (event.type === 'done' && event.payload.status === 'cancelled'))
+    )
+      setRevision((n) => n + 1)
     else if (event.type === 'done' && event.payload.status === 'completed') {
       const result = event.payload.result
-      if (result?.kind === 'simulation') setSimulation(result)
-      else {
+      if (result?.kind === 'simulation') {
+        setSimulation(result)
+        setRevision((n) => n + 1)
+      } else {
         refresh()
         if (result) setForms(result)
       }
@@ -87,6 +115,9 @@ export function Workspace() {
         </div>
         <div className="mast-actions">
           <ServiceStatus onRetry={retry} />
+          <button className="secondary" onClick={() => openPane('chat')}>
+            打开对话
+          </button>
           <button
             className="profile-btn"
             disabled={profile === undefined || run.busy}
@@ -108,22 +139,22 @@ export function Workspace() {
             <img src={companion} alt="" />
           </div>
         </div>
-        <Inbox busy={run.busy} start={run.start} />
-        {profile === null && (
-          <div className="setup">
-            <span>先补上学院、年级和精力预算，让通知和日程适合你。</span>
-            <button className="text-btn" disabled={run.busy} onClick={() => setEditing(true)}>
-              填写个人资料
-            </button>
-          </div>
-        )}
-        {profileError && (
-          <p role="alert">
-            {profileError} <button onClick={retry}>重新加载资料</button>
-          </p>
-        )}
-        <div className="workarea">
+        <div className={'workarea' + (collapsed ? ' pane-collapsed' : '')}>
           <section className="views" aria-label="工作视图">
+            <Inbox busy={run.busy} start={run.start} />
+            {profile === null && (
+              <div className="setup">
+                <span>先补上学院、年级和精力预算，让通知和日程适合你。</span>
+                <button className="text-btn" disabled={run.busy} onClick={() => setEditing(true)}>
+                  填写个人资料
+                </button>
+              </div>
+            )}
+            {profileError && (
+              <p role="alert">
+                {profileError} <button onClick={retry}>重新加载资料</button>
+              </p>
+            )}
             <nav className="view-nav" aria-label="工作视图切换">
               {(Object.keys(views) as View[]).map((v) => (
                 <button key={v} onClick={() => select(v)} aria-current={view === v ? 'page' : undefined}>
@@ -133,6 +164,7 @@ export function Workspace() {
             </nav>
             <div hidden={view !== 'agenda'}>
               <Agenda
+                onWeek={setAgendaWeek}
                 revision={revision}
                 refresh={refresh}
                 busy={run.busy}
@@ -147,6 +179,7 @@ export function Workspace() {
             {visited.includes('simulation') && (
               <div hidden={view !== 'simulation'}>
                 <Simulation
+                  onWeek={setSimulationWeek}
                   key={simulation ? JSON.stringify(simulation.request) : 'draft'}
                   result={simulation}
                   revision={revision}
@@ -157,10 +190,28 @@ export function Workspace() {
               </div>
             )}
           </section>
-          <button className="mobile-trigger" onClick={() => setDrawer(true)}>
+          <button className="mobile-trigger" onClick={() => openPane('trace')}>
             执行记录{run.view.approval && ' · 待审批'}
           </button>
-          <RunDrawer run={run} open={drawer} close={() => setDrawer(false)} />
+          <RunDrawer
+            run={run}
+            open={drawer}
+            collapsed={collapsed}
+            mode={mode}
+            select={setMode}
+            close={() => {
+              setDrawer(false)
+              setCollapsed(true)
+            }}
+          >
+            <ChatPanel
+              run={run}
+              view={view}
+              week={view === 'agenda' ? agendaWeek : view === 'simulation' ? simulationWeek : undefined}
+              revision={revision}
+              refresh={refresh}
+            />
+          </RunDrawer>
         </div>
       </main>
       {editing && (

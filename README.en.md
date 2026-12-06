@@ -114,7 +114,7 @@ Paste a campus notice into the React workbench to see which signatures or docume
 
 After installing the dependencies, run `bash scripts/dev.sh` to start React and FastAPI, open the workbench, and fill in your student profile. The activity drawer shows which tool is running and lets you approve or cancel proposed changes. You can also build the backend as a standalone executable. Set `UNILIFE_PORT` and `UNILIFE_DATA_DIR` to choose its listening port and storage folder. [Configuration, packaging, and acceptance tests (Chinese)](docs/API_CONTRACT.md)
 
-For a multi-turn conversation, run the Streamlit campus assistant below and open the **AI 对话** tab. The React workbench currently takes task submissions through its inbox.
+Open **对话** in the React workbench to pick up a conversation. Tell the assistant you train on Wednesday evenings and it can suggest a weekly time block. Review the hours and choose **记住** to keep future tasks out of that slot. If training moves, undo the memory in the original conversation. Chat history stays on your computer across restarts. The commands below start the original Streamlit assistant, where the **AI 对话** tab is also available.
 
 We recommend Python 3.12 in a virtual environment.
 

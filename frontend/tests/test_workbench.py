@@ -21,8 +21,8 @@ from docx import Document
 from openpyxl import Workbook, load_workbook
 from playwright.sync_api import expect, sync_playwright
 from pydantic_ai import models
-from pydantic_ai.messages import ModelResponse, ToolCallPart
-from pydantic_ai.models.function import FunctionModel
+from pydantic_ai.messages import ModelResponse, ToolCallPart, ToolReturnPart
+from pydantic_ai.models.function import DeltaToolCall, FunctionModel
 from pypdf import PdfReader
 
 from backend.app.agents.harness import Models
@@ -41,7 +41,22 @@ def reply(messages, info):
     tool = info.output_tools[0]
     props = tool.parameters_json_schema["properties"]
     data = messages[-1].parts[-1].content
-    if "engine" in props:
+    if "items" in props:
+        result = {
+            "items": [
+                dict(
+                    kind="unavailable",
+                    title="训练",
+                    evidence="我周三晚上要训练",
+                    weekdays=[3],
+                    start_minute=1080,
+                    end_minute=1260,
+                )
+            ]
+            if "我周三晚上要训练" in data
+            else []
+        }
+    elif "engine" in props:
         req = json.loads(data)
         if any(f.endswith((".docx", ".xlsx")) for f in req["files"]):
             engine = "form"
@@ -77,6 +92,17 @@ def reply(messages, info):
 
 
 async def advise(messages, _info):
+    if any(t.name == "query_schedule" for t in _info.function_tools):
+        part = messages[-1].parts[-1]
+        if isinstance(part, ToolReturnPart):
+            yield "已核对工具结果。"
+        elif "入库" in part.content:
+            yield {0: DeltaToolCall(name="save_assets", json_args="{}")}
+        elif "刚才" in part.content and "我周三晚上要训练" in str(messages[:-1]):
+            yield "刚才我们聊了周三训练。"
+        else:
+            yield "我在听。"
+        return
     result = json.loads(messages[-1].parts[-1].content)
     yield f"本周自习变化 {result['delta']['weekly_free_study_hours']} 小时。"
 
@@ -252,3 +278,50 @@ def test_live_simulation_and_streamed_advice_leave_schedule_intact(workbench, tm
     page.get_by_role("button", name="执行记录").click()
     expect(page.get_by_label("Agent 执行记录")).to_be_visible()
     page.screenshot(path=tmp_path / "mobile-drawer.png")
+
+
+def test_chat_remembers_recurring_time_and_restores_conversations(workbench, tmp_path):
+    page, api = workbench
+    chat = page.get_by_label("连续对话", exact=True)
+    chat.get_by_label("聊天消息").fill("我周三晚上要训练")
+    chat.get_by_role("button", name="发送").click()
+    card = chat.get_by_label("偏好记忆卡")
+    expect(card).to_contain_text("18:00–21:00")
+    week = page.get_by_label("一周日程")
+    expect(week.get_by_text("训练", exact=True)).to_have_count(0)
+    card.get_by_role("button", name="记住", exact=True).click()
+    expect(week.get_by_text("训练", exact=True)).to_be_visible()
+    stored = page.request.get(api + "/api/chat/memories").json()
+    assert len(stored) == 1 and stored[0]["weekdays"] == [3]
+    page.reload()
+    expect(chat.get_by_label("偏好记忆卡")).to_contain_text("已记住")
+    expect(week.get_by_text("训练", exact=True)).to_be_visible()
+    chat.get_by_label("聊天消息").fill("刚才我们聊了什么？")
+    chat.get_by_role("button", name="发送").click()
+    expect(chat.get_by_text("刚才我们聊了周三训练。", exact=True)).to_be_visible()
+    page.screenshot(path=tmp_path / "chat-memory.png", full_page=True)
+    chat.get_by_role("button", name="新建会话").click()
+    expect(chat.get_by_text("这是新的一段对话。")).to_be_visible()
+    chat.get_by_label("历史会话").select_option(stored[0]["session_id"])
+    chat.get_by_role("button", name="撤销记忆").click()
+    expect(week.get_by_text("训练", exact=True)).to_have_count(0)
+    page.get_by_role("button", name="收起助手").click()
+    expect(chat).to_have_count(0)
+    page.get_by_role("button", name="打开对话").click()
+    expect(chat.get_by_text("已撤销 · 训练")).to_be_visible()
+
+
+def test_chat_attachment_approval_refreshes_asset_view(workbench):
+    page, api = workbench
+    chat = page.get_by_label("连续对话", exact=True)
+    chat.get_by_label("聊天附件").set_input_files(
+        {"name": "志愿证明.txt", "mimeType": "text/plain", "buffer": b"Ada"}
+    )
+    chat.get_by_label("聊天消息").fill("请把这个证明入库")
+    chat.get_by_role("button", name="发送").click()
+    button = chat.get_by_role("button", name="确认执行")
+    expect(button).to_be_visible()
+    assert not page.request.get(api + "/api/assets").json()["items"]
+    button.click()
+    expect(page.get_by_label("数字资产", exact=True).get_by_text("志愿证明", exact=True)).to_be_visible()
+    expect(chat.get_by_text("已核对工具结果。", exact=True)).to_be_visible()

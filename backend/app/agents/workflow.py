@@ -14,6 +14,10 @@ class Route(BaseModel):
 
 
 async def run_workflow(deps, request):
+    if request.session_id:
+        from .chat import converse
+
+        return await converse(deps, request)
     from .energy import plan_energy
     from .forms import fill_form, ingest_assets
     from .notice_intel_engine import process_notice

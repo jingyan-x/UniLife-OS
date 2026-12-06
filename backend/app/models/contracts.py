@@ -6,6 +6,7 @@ from uuid import UUID
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, JsonValue, model_validator
 
 from ..core.config import API_VERSION
+from .chat import Memory
 
 
 class Contract(BaseModel):
@@ -150,7 +151,7 @@ class ScheduleBlock(Contract):
     id: UUID
     task_id: UUID | None = None
     title: Text
-    kind: Literal["class", "exam", "task", "buffer"]
+    kind: Literal["class", "exam", "task", "buffer", "preference"]
     cognitive_load: Load = "medium"
     course_id: UUID | None = None
     credits: float | None = Field(default=None, ge=0, le=40)
@@ -167,6 +168,7 @@ class ScheduleBlock(Contract):
 class ScheduleView(Contract):
     tasks: list[EnergyTask]
     blocks: list[ScheduleBlock]
+    conflicts: list[str] = Field(default_factory=list)
 
 
 class AgentRequest(Contract):
@@ -175,12 +177,19 @@ class AgentRequest(Contract):
     file_ids: list[UUID] = Field(default_factory=list, max_length=8)
     simulation: SimulationRequest | None = None
     action: Literal["reschedule_overdue_tasks"] | None = None
+    session_id: UUID | None = None
+    workspace_view: Literal["agenda", "assets", "simulation"] | None = None
+    view_week: date | None = None
 
     @model_validator(mode="after")
     def check_input(self):
         sources = [bool(self.text or self.file_ids), self.simulation is not None, self.action is not None]
         if sum(sources) != 1:
             raise ValueError("provide one inbox submission, a simulation, or a workbench action")
+        if self.session_id and (not self.text or self.action or self.simulation or len(self.text) > 16000):
+            raise ValueError("chat requires a message of 1–16000 characters")
+        if (self.workspace_view or self.view_week) and not self.session_id:
+            raise ValueError("view context requires a chat session")
         return self
 
 
@@ -209,6 +218,7 @@ class ToolStartPayload(RunPayload):
 
 class ToolResultPayload(RunPayload):
     call_id: Text
+    tool: Text | None = None
     ok: bool
     summary: Text
 
@@ -297,5 +307,14 @@ class ErrorEvent(Contract):
     payload: ErrorPayload
 
 
+class SuggestionPayload(RunPayload):
+    memory: Memory
+
+
+class SuggestionEvent(Contract):
+    type: Literal["memory_suggestion"]
+    payload: SuggestionPayload
+
+
 AgentEvent = Annotated[Union[PlanEvent, ToolStartEvent, ToolResultEvent, ApprovalEvent,
-                             TokenEvent, DoneEvent, ErrorEvent], Field(discriminator="type")]
+                             TokenEvent, DoneEvent, ErrorEvent, SuggestionEvent], Field(discriminator="type")]

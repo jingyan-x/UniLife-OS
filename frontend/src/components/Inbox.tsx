@@ -2,7 +2,15 @@ import { useRef, useState } from 'react'
 import { api, explain } from '../api/client'
 import type { AgentInput } from '../types/api'
 
-export function Inbox({ busy, start }: { busy: boolean; start: (v: AgentInput) => boolean }) {
+export function Inbox({
+  busy,
+  start,
+  chat = false,
+}: {
+  busy: boolean
+  start: (v: AgentInput) => boolean | Promise<boolean>
+  chat?: boolean
+}) {
   const [text, setText] = useState('')
   const [files, setFiles] = useState<File[]>([])
   const [uploading, setUploading] = useState(false)
@@ -46,7 +54,7 @@ export function Inbox({ busy, start }: { busy: boolean; start: (v: AgentInput) =
         }
         ids.push(id)
       }
-      if (start({ text: text.trim() || undefined, file_ids: ids })) {
+      if (await start({ text: text.trim() || (chat ? '请看看这些附件。' : undefined), file_ids: ids })) {
         setText('')
         setFiles([])
       }
@@ -58,7 +66,7 @@ export function Inbox({ busy, start }: { busy: boolean; start: (v: AgentInput) =
   }
   return (
     <form
-      className={'inbox ' + (drag ? 'dragging' : '')}
+      className={'inbox ' + (chat ? 'chat-compose ' : '') + (drag ? 'dragging' : '')}
       onSubmit={(e) => {
         e.preventDefault()
         void submit()
@@ -76,15 +84,17 @@ export function Inbox({ busy, start }: { busy: boolean; start: (v: AgentInput) =
         add(Array.from(e.dataTransfer.files))
       }}
     >
-      <label className="inbox-title" htmlFor="feed">
-        统一投喂栏
+      <label className={chat ? 'sr-only' : 'inbox-title'} htmlFor={chat ? 'chat-message' : 'feed'}>
+        {chat ? '聊天消息' : '统一投喂栏'}
       </label>
       <textarea
-        id="feed"
-        aria-label="投喂内容"
+        id={chat ? 'chat-message' : 'feed'}
+        aria-label={chat ? '聊天消息' : '投喂内容'}
         value={text}
         onChange={(e) => setText(e.target.value)}
-        placeholder="粘贴一条群通知，或把证书、截图和空白申请表拖到这里…"
+        placeholder={
+          chat ? '接着聊，或问问这周的安排…' : '粘贴一条群通知，或把证书、截图和空白申请表拖到这里…'
+        }
         onPaste={(e) => {
           const incoming = Array.from(e.clipboardData.files)
           if (incoming.length) {
@@ -123,7 +133,7 @@ export function Inbox({ busy, start }: { busy: boolean; start: (v: AgentInput) =
           ref={input}
           hidden
           multiple
-          aria-label="选择文件"
+          aria-label={chat ? '聊天附件' : '选择文件'}
           accept=".txt,.pdf,.docx,.xlsx,.png,.jpg,.jpeg"
           onChange={(e) => {
             add(Array.from(e.target.files ?? []))
@@ -138,9 +148,9 @@ export function Inbox({ busy, start }: { busy: boolean; start: (v: AgentInput) =
         >
           <span aria-hidden="true">＋</span> 添加文件
         </button>
-        <small>文档或图片 · 最多 8 份</small>
+        {!chat && <small>文档或图片 · 最多 8 份</small>}
         <button className="primary send" disabled={locked || (!text.trim() && !files.length)}>
-          {uploading ? '准备附件…' : busy ? 'Agent 处理中' : '交给 Agent'}{' '}
+          {uploading ? '准备中…' : busy ? '处理中…' : chat ? '发送' : '交给 Agent'}{' '}
           <span aria-hidden="true">↗</span>
         </button>
       </div>

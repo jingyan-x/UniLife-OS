@@ -1,6 +1,15 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { api, explain, json } from '../api/client'
-import { campusDate, campusTime, loadLabels, monday, shift, usePages, useResource } from '../api/data'
+import {
+  campusDate,
+  campusTime,
+  dayInterval,
+  loadLabels,
+  monday,
+  shift,
+  usePages,
+  useResource,
+} from '../api/data'
 import type { Block, Notice, Schedule } from '../types/api'
 import { FixedBlockDialog } from '../components/FixedBlockDialog'
 
@@ -9,13 +18,16 @@ export function Agenda({
   refresh,
   busy,
   reschedule,
+  onWeek,
 }: {
   revision: number
   refresh: () => void
   busy: boolean
   reschedule: () => void
+  onWeek: (week: string) => void
 }) {
   const [week, setWeek] = useState(monday)
+  useEffect(() => onWeek(week), [onWeek, week])
   const [err, setErr] = useState('')
   const [saving, setSaving] = useState('')
   const [editing, setEditing] = useState<Block | null>()
@@ -118,7 +130,10 @@ export function Agenda({
                 <small>周{'一二三四五六日'[i]}</small>
                 <b>{day.slice(-2)}</b>
                 {blocks.map((b) => (
-                  <div className={'block ' + b.cognitive_load} key={b.id}>
+                  <div
+                    className={'block ' + (b.kind === 'preference' ? 'reserved' : b.cognitive_load)}
+                    key={b.id}
+                  >
                     {b.kind === 'class' || b.kind === 'exam' ? (
                       <button className="text-btn" disabled={busy} onClick={() => setEditing(b)}>
                         {b.title}
@@ -126,8 +141,9 @@ export function Agenda({
                     ) : (
                       <strong>{b.title}</strong>
                     )}
-                    <small>
-                      {campusTime(b.start)} 至 {campusTime(b.end)} · {loadLabels[b.cognitive_load]}
+                    <small title={campusTime(b.start) + ' 至 ' + campusTime(b.end)}>
+                      {dayInterval(b.start, b.end, day)} ·{' '}
+                      {b.kind === 'preference' ? '固定安排' : loadLabels[b.cognitive_load]}
                     </small>
                   </div>
                 ))}
@@ -135,6 +151,13 @@ export function Agenda({
             )
           })}
         </ul>
+        {!!schedule.data?.conflicts.length && (
+          <ul aria-label="日程冲突" className="missing">
+            {schedule.data.conflicts.map((c) => (
+              <li key={c}>{c}</li>
+            ))}
+          </ul>
+        )}
         <button className="text-btn" disabled={busy} onClick={() => setEditing(null)}>
           录入课程或考试
         </button>

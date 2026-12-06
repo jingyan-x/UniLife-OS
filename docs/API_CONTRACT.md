@@ -39,7 +39,11 @@ React 工作台通过这些接口获取学生资料、通知、日程、资产�
 | PUT `/api/schedule/blocks/{block_id}` | 用户手工录入的课程或考试块，正文 ID 须与路径相同。课程可附 `course_id, credits`。 | 200 `ScheduleBlock`。 |
 | PUT `/api/tasks/{task_id}/completion` | JSON `{"completed":true}` 或 false。 | 200 更新后的 `EnergyTask`。 |
 | GET `/api/exports/{export_id}` | 使用确认导出后返回的 ID。 | 200 ZIP 文件。 |
-| GET `/api/schedule` | 必填 `start, end` 日期，例如 `?start=2026-12-07&end=2026-12-14`。从起始日零点至结束日零点，包含前者。 | 200 `ScheduleView`，含 `tasks` 及与范围相交的 `blocks`。块的起止时刻用半开区间，类型区分课程、考试、任务与缓冲。 |
+| GET `/api/schedule` | 必填 `start, end` 日期，例如 `?start=2026-12-07&end=2026-12-14`。从起始日零点至结束日零点，单次 1–366 天。 | 200 `ScheduleView`。除任务与固定日程外，`blocks` 中的 `kind=preference` 是按已确认规则展开的时段。`conflicts` 列出与原安排的重叠。 |
+| POST / GET `/api/chat/sessions` | 无正文。 | POST 创建会话并返回 201 与 `{id,title}`；GET 按创建顺序从新到旧列出会话。首条消息用作标题。 |
+| GET `/api/chat/sessions/{session_id}` | 会话 ID。 | 200，含按顺序排列的 `turns` 和本会话的 `memories`。每轮有请求 ID、用户原文、公开回复、状态和可选工作台结果。 |
+| GET `/api/chat/memories` | 无。 | 200，列出当前学生已确认的记忆。 |
+| PUT `/api/chat/memories/{id}` | `{"decision":"remember"}`、`ignore` 或 `undo`。 | 200，返回更新后的条目。重复相同决定会返回当前条目，冲突的决定返回 409。 |
 | POST `/api/simulate` | JSON `SimulationRequest`，包含周一 `week_start` 及 `additions`。每项给出周课内、课外分钟数和认知负荷，可附学分及持续周数。 | 200 `WhatIfSimulationResult`。试算读取当前课表，对正式日程零写入。滑块预览附 `?include_advice=false`，只运行本机计算。默认值 true 保留原有建议接口。 |
 | POST `/api/agent/confirm/{task_id}` | 路径是审批卡 ID，与日程任务 ID 独立。JSON `ApprovalDecision` 含 `run_id, revision, decision`，决定为 `confirm` 或 `cancel`。 | 200 `ApprovalReceipt`，含相同 ID、版本和决定。同一决定重试返回原回执。确认才允许执行对应 Diff，取消时不执行。 |
 
@@ -50,6 +54,7 @@ React 工作台通过这些接口获取学生资料、通知、日程、资产�
 前端用 `fetch` 发起 **POST `/api/agent/stream`**，发送 `Accept: text/event-stream` 与 JSON `AgentRequest`。其中 `request_id` 是客户端生成的幂等键。每次提交选择一种输入。
 
 - 投喂栏发送 `text`、`file_ids` 中的一项或两项，由模型路由。
+- 对话面板发送 `session_id` 和 1–16,000 字符的 `text`，可附 `file_ids`、当前 `workspace_view` 和选中的 `view_week`。同会话已有一轮执行时，新的并行请求返回 409。重连复用原 `request_id`。
 - 推演面板点击「听取取舍建议」会发送完整的 `simulation: SimulationRequest`，按滑块选值计算并流式返回建议。
 - 日程中的重排按钮发送 `action: "reschedule_overdue_tasks"`，直接检查逾期任务。重排涉及写入时，仍须确认。
 
@@ -70,6 +75,7 @@ JSON 信封固定为 `type` 与 `payload`，每个 payload 带 `run_id`。同一
 | tool_result | `call_id, ok, summary` | 对应开始事件，提供脱敏摘要。 |
 | hitl_required | `task_id, revision, summary, diff` | 流可保持连接，运行挂起等待决定。`diff` 每项含 `field, before, after`。 |
 | token | `text` | 追加面向用户的可见回答。 |
+| memory_suggestion | `memory`，含条目 ID、`session_id, request_id, kind, title, evidence, status` 和可选时段 | 展示原话与具体规则。记忆卡独立于业务写入审批，可在聊天结束后决定。 |
 | done | `status: completed 或 cancelled`，可选 `result` | 终止运行，关闭流。完成时结果可携带 `kind=export, export_id`、`kind=missing, items` 或 `kind=simulation, request, report`，分别显示下载、缺件和量化对照。 |
 | error | `code, message` | 已建立流后的终止错误，随后关闭流。 |
 
@@ -87,6 +93,14 @@ JSON 信封固定为 `type` 与 `payload`，每个 payload 带 `run_id`。同一
 - **日程。** 北京时间未来七天，工作窗口 08:00–22:00。课程、考试和其他已排任务占用时段。重叠部分按最高负荷计一次。考试或高负荷课后预留 30 分钟恢复。长任务可以分块，微启动时间包含在总量内。逾期重排优先选择精力较宽裕的日子；没排进的任务给出原因，原截止和已完成状态保留。
 - **资产和填表。** 上传后把 `file_id` 交给 Agent。证明提取的字段需能在文件文字或转写中找到，确认后增量保存。填表每次选择一个 Word 或 Excel 模板，可附文字或 PDF 要求。支持 `{{字段}}`、Word 表格空格和 Excel 表头下的空单元格。模型选择位置、资产和字段，本地读取字段值、检查缺件、生成文件名。确认 Diff 后导出填好的原格式模板、重命名附件及合并 PDF；合并上限 300 页，附件合计上限 64 MiB。
 - **负载试算。** 基线读取本周课表、学分、已排时间与常规待办。归并重叠时间，以分钟计算并返回假设（包括每天 8 小时睡眠、2 小时生活开销，基础课程每学分估算每周 60 分钟课外投入）。新增项使用输入的周学时，按五个工作日均分。强模型只生成建议；建议服务不可用时仍返回数字，`advice` 为 null。
+
+### 对话历史与偏好
+
+强模型在同一次对话运行中可以直接查询日程与资产、试算负载或发起排程。上传证明后也能在对话中确认入库。写入及导出工具复用现有审批，执行记录展示公开步骤和工具状态。程序把每个会话最近最多 16 轮完整交流作为模型历史，两侧文本各取至多 6,000 字，合计限 24,000 字。SQLite 保留完整的聊天记录。重启后，已结束的轮次可继续引用，意外中断的轮次标为中断。
+
+每轮正常回复后，快模型从用户本轮原话提取候选。引用须能在原文找到。`fact` 记录个人事实，`preference` 记录一般偏好，`unavailable` 提议按周预留时段。周一至周日用 1–7 表示，起止用北京时间零点后的分钟数，结束小于开始表示跨午夜。含糊的「晚上」会在卡片上显示具体建议时间供核对。只有记住后才会进入跨会话上下文和排程；撤销会删除生效规则，原始聊天保留。提取失败仍可读回已经生成的回复。
+
+日程查询、普通排程和逾期重排使用相同的固定时段。已有课程重叠时会显示冲突。负载推演按未来一周的规则扣除可学习时段内的占用，重叠只计一次。事实和一般偏好可以作为模型上下文，只有带具体时段的规则会占用日历。
 
 ### 模型与测试
 
@@ -135,4 +149,4 @@ $env:UNILIFE_DATA_DIR = Join-Path $env:LOCALAPPDATA 'UniLife OS\我的工作台'
 
 在另一窗口运行 `Invoke-RestMethod http://127.0.0.1:18765/api/health` 检查服务。桌面宿主启动子进程时传入同一个端口和数据目录，使用回环地址访问 API。首次写入会创建目录与 SQLite 文件。独立包沿用源码的模型配置。单文件包的依赖会在启动时临时解包，用户资料保存在配置的数据目录。[PyInstaller 运行时说明](https://pyinstaller.org/en/stable/runtime-information.html)
 
-打包验收会单独复制成品，从空工作目录启动，依次核对健康响应、SQLite 资料、上传文件字节、SSE 和本地测试模型的试算结果。随后重启验证持久化，再切换新目录验证隔离。构建输出和工作文件位于 `backend/dist/`、`backend/build/`。
+打包验收会单独复制成品，从空工作目录启动，核对健康响应、SQLite 资料、上传文件字节、SSE 和试算。本机模拟 OpenAI 兼容服务提供流式回复和结构化记忆候选。测试确认记忆后重启 exe，读回原会话、回复和记忆决定，再切换新数据目录验证隔离。构建输出和工作文件位于 `backend/dist/`、`backend/build/`。

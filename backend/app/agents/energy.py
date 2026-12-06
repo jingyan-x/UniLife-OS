@@ -1,10 +1,12 @@
 import json
+from datetime import timedelta
 
 from pydantic import Field, model_validator
 
 from ..models.contracts import Contract, EnergyTask, FieldChange, ScheduleBlock
 from ..tools.documents import read_text
-from ..tools.energy_scheduler_engine import reschedule_overdue_tasks, schedule_tasks
+from ..tools.energy_scheduler_engine import CAMPUS, reschedule_overdue_tasks, schedule_tasks
+from ..tools.calendar import reserved_blocks
 from .harness import RequestError
 
 
@@ -24,13 +26,15 @@ class Workload(Contract):
 
 
 async def plan_energy(deps, request, overdue=False):
-    revision, state = deps.store.snapshot("profile", "task", "block")
+    revision, state = deps.store.snapshot("profile", "task", "block", "memory")
     if not state["profile"]:
         raise RequestError(422, "profile_required", "请设置每日精力预算。")
     prior = [EnergyTask.model_validate(t) for t in state["task"]]
     blocks = [ScheduleBlock.model_validate(b) for b in state["block"]]
     budget = state["profile"][0]["daily_energy_budget"]
     now = deps.now()
+    start = now.astimezone(CAMPUS).date()
+    blocks.extend(reserved_blocks(state["memory"], start, start + timedelta(days=7)))
     if overdue:
         placed, buffers, blocked, removed = reschedule_overdue_tasks(prior, blocks, budget, now)
         tasks = []
@@ -46,6 +50,7 @@ async def plan_energy(deps, request, overdue=False):
                 {
                     "now": now.isoformat(),
                     "request": deps.evidence(source),
+                    "preferences": deps.evidence(json.dumps([m["title"] for m in state["memory"]], ensure_ascii=False)),
                     "tasks": deps.evidence(json.dumps(state["task"], ensure_ascii=False)),
                 },
                 ensure_ascii=False,

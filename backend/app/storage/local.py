@@ -7,6 +7,7 @@ from contextlib import contextmanager
 from hashlib import sha256
 from pathlib import Path
 from uuid import UUID, uuid5
+from .chat import ChatStore, begin_turn, create_tables
 
 
 class Conflict(ValueError):
@@ -16,6 +17,7 @@ class Conflict(ValueError):
 class Store:
     def __init__(self, root: Path):
         self.root = root
+        self.chat = ChatStore(self)
 
     @contextmanager
     def transaction(self):
@@ -30,17 +32,20 @@ class Store:
                 "CREATE TABLE IF NOT EXISTS approvals (id TEXT PRIMARY KEY, run TEXT, revision INTEGER, decision TEXT)"
             )
             db.execute("CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value INTEGER)")
+            create_tables(db)
             db.execute("BEGIN IMMEDIATE")
             yield db
             db.commit()
         finally:
             db.close()
 
-    def claim(self, request: UUID, digest: str, run: UUID):
+    def claim(self, request: UUID, digest: str, run: UUID, session=None, text=None):
         with self.transaction() as db:
             prior = db.execute("SELECT digest,id FROM runs WHERE request=?", (str(request),)).fetchone()
             if not prior:
                 db.execute("INSERT INTO runs VALUES(?,?,?)", (str(request), digest, str(run)))
+                if session:
+                    begin_turn(db, session, request, text)
             return prior
 
     def open_ticket(self, key, run_id, revision):
