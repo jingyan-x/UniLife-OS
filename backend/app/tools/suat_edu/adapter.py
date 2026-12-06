@@ -11,7 +11,7 @@ from pydantic import Field, model_validator
 
 from ...models.contracts import Contract, ScheduleBlock
 from ..energy_scheduler_engine import CAMPUS
-from .browser import read_from_default_browser
+from .browser import BrowserTable, receive_table
 from .tables import WEEKDAYS, parse_csv
 
 CLOCK_RANGE = r"^(?:[01]\d|2[0-3]):[0-5]\d-(?:[01]\d|2[0-3]):[0-5]\d$"
@@ -46,7 +46,10 @@ class MissingPeriods(ValueError):
 class SchoolAdapter(Protocol):
     school: str
 
-    def capture(self, cancelled: Event, connected: Event) -> bytes: ...
+    def capture(
+        self, cancelled: Event, connected: Event, *, automatic: bool = False, resources=("timetable",)
+    ) -> BrowserTable: ...
+    def infer_term(self, capture: BrowserTable, saved: dict | None) -> Term | None: ...
     def blocks(self, payload: bytes, term: Term) -> dict[str, ScheduleBlock]: ...
 
 
@@ -58,8 +61,28 @@ def _periods(spec):
 class SUATAdapter:
     school = "suat"
 
-    def capture(self, cancelled, connected):
-        return read_from_default_browser(cancelled, connected, timeout=300)
+    def capture(self, cancelled, connected, *, automatic=False, resources=("timetable",)):
+        return receive_table(cancelled, connected, timeout=300, automatic=automatic, resources=resources)
+
+    def infer_term(self, capture, saved):
+        try:
+            start = date.fromisoformat(capture.first_monday or "")
+        except ValueError:
+            return None
+        if start.weekday() != 0:
+            return None
+        prior = Term.model_validate(saved) if saved and saved["start"] == start.isoformat() else None
+        rows = parse_csv(capture.csv, start)
+        weeks = []
+        for row in rows:
+            if row.get("date"):
+                weeks.append((date.fromisoformat(row["date"]) - start).days // 7 + 1)
+            elif row.get("weeks"):
+                weeks.extend(row["weeks"])
+            elif prior is None:
+                return None
+        coverage = max(weeks + [prior.weeks if prior else 1])
+        return Term(start=start, weeks=coverage, periods=prior.periods if prior else {})
 
     def blocks(self, payload, term):
         rows = parse_csv(payload, term.start)

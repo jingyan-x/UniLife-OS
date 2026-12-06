@@ -113,6 +113,33 @@ def test_even_a_manual_block_with_the_same_id_cannot_be_claimed(tmp_path):
     assert store.get("block", key) == manual.model_dump(mode="json")
 
 
+def test_selected_exam_and_grade_projection_is_idempotent_and_local(tmp_path):
+    from app.tools.suat_edu.academic import Exam, Grade, projection
+    from app.tools.suat_edu.adapter import SUATAdapter
+    from app.tools.suat_edu.browser import BrowserTable
+
+    store = Store(tmp_path)
+    exam = Exam(course="课 A", day="2027-03-10", start="09:00", end="11:00", location="楼 A", seat="6")
+    grade = Grade(term="2026-2027-1", course="课 B", grade="优秀", credits="2")
+    assert projection(store, [exam], [grade])["updated"] == {"exams": 1, "grades": 1}
+    rev = store.snapshot()[0]
+    assert projection(store, [exam], [grade])["updated"] == {"exams": 0, "grades": 0}
+    assert store.snapshot()[0] == rev
+    projection(store, [exam.model_copy(update={"location": "楼 B"})], [])
+    blocks = store.snapshot("block")[1]["block"]
+    assert len(blocks) == 1 and blocks[0]["location"] == "楼 B" and "seat" not in blocks[0]
+    item = store.assets()[0]
+    assert item["origin"] == "suat" and item["fields"]["课 B·成绩"] == "优秀"
+    assert "优秀" in (store.root / "uploads" / item["file_id"]).read_text(encoding="utf-8-sig")
+    adapter = SUATAdapter()
+    assert (
+        adapter.infer_term(
+            BrowserTable("课程名称,星期,时间\n数学,周一,08:00-10:00".encode(), "2027-03-08"), None
+        )
+        is None
+    )
+
+
 @pytest.mark.anyio
 async def test_cancelled_or_invalid_refresh_cannot_remove_existing_classes(tmp_path):
     import asyncio

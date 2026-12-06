@@ -32,7 +32,6 @@ from backend.app.main import create_app
 from backend.tests.sample_files import certificate
 
 ROOT = Path(__file__).resolve().parents[2]
-ORIGIN = "http://127.0.0.1:5173"
 MONDAY = date(2027, 3, 8)
 NOTICE_WEEK = date.today() + timedelta(days=14 - date.today().weekday())
 DUE = NOTICE_WEEK + timedelta(days=2)
@@ -113,7 +112,11 @@ async def advise(messages, _info):
 def workbench(tmp_path, monkeypatch):
     monkeypatch.setattr(models, "ALLOW_MODEL_REQUESTS", False)
     model = FunctionModel(reply, stream_function=advise)
-    api = create_app(tmp_path / "data", Models(model, model))
+    with socket.socket() as front_socket:
+        front_socket.bind(("127.0.0.1", 0))
+        front_port = front_socket.getsockname()[1]
+    origin = f"http://127.0.0.1:{front_port}"
+    api = create_app(tmp_path / "data", Models(model, model), allowed_origins=(origin,))
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
         listener.listen()
@@ -122,7 +125,7 @@ def workbench(tmp_path, monkeypatch):
         thread = threading.Thread(target=server.run, kwargs={"sockets": [listener]}, daemon=True)
         thread.start()
         vite = subprocess.Popen(
-            [shutil.which("node"), "node_modules/vite/bin/vite.js"],
+            [shutil.which("node"), "node_modules/vite/bin/vite.js", "--port", str(front_port)],
             cwd=ROOT / "frontend",
             env={**os.environ, "VITE_API_ORIGIN": api_origin},
         )
@@ -130,7 +133,7 @@ def workbench(tmp_path, monkeypatch):
             for _ in range(100):
                 assert vite.poll() is None, "Vite could not start on port 5173"
                 try:
-                    with urlopen(ORIGIN + "/@vite/client", timeout=0.5):
+                    with urlopen(origin + "/@vite/client", timeout=0.5):
                         if server.started:
                             break
                 except (OSError, URLError):
@@ -143,7 +146,7 @@ def workbench(tmp_path, monkeypatch):
                 page = browser.new_page(viewport={"width": 1440, "height": 1000}, accept_downloads=True)
                 errors = []
                 page.on("pageerror", lambda error: errors.append(str(error)))
-                page.goto(ORIGIN)
+                page.goto(origin)
                 expect(page.get_by_text("后端已连接", exact=True)).to_be_visible()
                 page.get_by_role("button", name="个人资料", exact=True).click()
                 dialog = page.get_by_role("dialog")
@@ -177,7 +180,7 @@ def test_notice_approval_replay_then_schedule(workbench, tmp_path):
     page.unroute(health)
     with page.expect_response(lambda r: r.url == health and r.ok) as response:
         page.get_by_role("button", name="重新检测").click()
-    assert response.value.header_value("access-control-allow-origin") == ORIGIN
+    assert response.value.header_value("access-control-allow-origin") == page.url.rstrip("/")
     source = f"工学院创新基金，需学院盖章，报名截止 {DEADLINE}。"
     schedule = f"{api}/api/schedule?start={NOTICE_WEEK}&end={NOTICE_WEEK + timedelta(days=7)}"
     feed(page, source)
@@ -329,12 +332,53 @@ def test_chat_attachment_approval_refreshes_asset_view(workbench):
     expect(chat.get_by_text("已核对工具结果。", exact=True)).to_be_visible()
 
 
+def test_native_daily_and_campus_tools_use_one_workbench(workbench, tmp_path):
+    page, _ = workbench
+    uri = page.url
+    page.get_by_role("button", name="生活记录", exact=True).click()
+    ledger = page.get_by_label("收支项目")
+    ledger.fill("书店")
+    page.get_by_label("金额（元）", exact=True).fill("24")
+    page.get_by_role("button", name="保存流水").click()
+    expect(page.get_by_text("支出 ¥24", exact=False).first).to_be_visible()
+    page.get_by_role("button", name="健康与训练").click()
+    page.get_by_role("button", name="喝水 +1 杯").click()
+    expect(page.get_by_text("饮水 1 杯", exact=False)).to_be_visible()
+    page.screenshot(path=tmp_path / "native-life.png", full_page=True)
+    page.get_by_role("button", name="校园工具", exact=True).click()
+    page.get_by_role("button", name="我现在赶得上吗").click()
+    page.get_by_label("出发时间（北京）").fill("2027-03-08T12:00")
+    page.get_by_label("最晚到达（留空取下一门课）").fill("2027-03-08T13:00")
+    page.get_by_role("button", name="估算最晚出发时间").click()
+    expect(page.get_by_role("heading", name="按估算赶得上")).to_be_visible()
+    page.get_by_role("button", name="模型设置", exact=True).click()
+    menu = page.get_by_label("模型平台")
+    for name in (
+        "智谱 GLM",
+        "MiniMax（国内）",
+        "阶跃星辰",
+        "Anthropic / Claude",
+        "腾讯混元（TokenHub）",
+        "小米 MiMo",
+    ):
+        menu.select_option(label=name)
+    expect(page.get_by_label("连续对话", exact=True)).to_be_visible()
+    assert page.url == uri and len(page.context.pages) == 1
+
+
 def test_suat_default_browser_extension_syncs_repeats_and_moves_classes(
     workbench, tmp_path, monkeypatch
 ):
     """Only the OS browser launcher and the school's authenticated page are substituted."""
     page, api = workbench
     opened = Queue()
+    link = page.get_by_role("link", name="下载 UniLife 扩展 ZIP", exact=True)
+    expect(link).to_have_css("color", "rgb(36, 91, 131)")
+    await_next = page.get_by_role("button", name="已解压，下一步")
+    await_next.click()
+    expect(page.get_by_text("第 2 步 / 共 3 步", exact=False)).to_be_visible()
+    page.get_by_role("button", name="已加载，去验证").click()
+    expect(page.get_by_role("button", name="刷新本页并验证")).to_be_visible()
 
     def open_default(url, *, new):
         assert new == 2
@@ -346,7 +390,14 @@ def test_suat_default_browser_extension_syncs_repeats_and_moves_classes(
     bundle = page.request.get(api + "/api/schools/suat/extension.zip")
     assert bundle.ok
     with ZipFile(BytesIO(bundle.body())) as zip_file:
-        for name in ("manifest.json", "timetable.js", "sync-worker.js", "connect.js", "export.js"):
+        for name in (
+            "manifest.json",
+            "timetable.js",
+            "sync-worker.js",
+            "connect.js",
+            "export.js",
+            "portal.js",
+        ):
             extension.mkdir(exist_ok=True)
             (extension / name).write_bytes(zip_file.read(name))
     context = page.context.browser.browser_type.launch_persistent_context(
@@ -356,17 +407,49 @@ def test_suat_default_browser_extension_syncs_repeats_and_moves_classes(
         args=[f"--disable-extensions-except={extension}", f"--load-extension={extension}"],
     )
     school_url = "https://jw.suat-sz.edu.cn/student/for-std/course-table"
-    context.add_cookies([{"name": "school_fixture", "value": "signed-in", "url": school_url}])
     school_page = context.new_page()
+    probe = context.new_page()
+    probe.goto(page.url)
+    expect(probe.get_by_role("button", name="扩展已就绪 · v1.4.1")).to_be_visible()
+    probe.close()
     clock = "第1节"
     day = "周一"
     grid = False
 
     def school(route):
+        if route.request.url.endswith("/student/for-std/exam-arrange"):
+            route.fulfill(
+                content_type="text/html; charset=utf-8",
+                body="""<table><tr><th>时间地点</th><th>课程名称</th><th>状态</th></tr>
+              <tr><td>2027-05-13 13:30~15:00 模拟校区 A楼 A101 座位号(8)</td><td>示例课 期末</td><td>未结束</td></tr></table>""",
+            )
+            return
+        if route.request.url.endswith("/student/for-std/grade/sheet"):
+            route.fulfill(
+                content_type="text/html; charset=utf-8",
+                body="""<h3>2026-2027-1</h3><table><tr><td>课程名称</td><td>学分</td><td>绩点</td><td>成绩</td></tr>
+              <tr><td>样例课</td><td>2</td><td>3.5</td><td>85</td></tr></table>""",
+            )
+            return
+        if route.request.url.endswith("/fixture-login"):
+            route.fulfill(
+                content_type="text/html; charset=utf-8",
+                body='<a href="/fixture-signed">完成模拟登录</a>',
+            )
+            return
+        if route.request.url.endswith("/fixture-signed"):
+            route.fulfill(
+                content_type="text/html",
+                headers={"Set-Cookie": "school_fixture=signed-in; Path=/; Secure; SameSite=Lax"},
+                body="<script>location.replace('/student/for-std/course-table')</script>",
+            )
+            return
         if not route.request.url.startswith(
             school_url
         ) or "school_fixture=signed-in" not in route.request.all_headers().get("cookie", ""):
-            route.fulfill(status=401, body="Sign in on the school site")
+            route.fulfill(
+                content_type="text/html", body="<script>location.replace('/fixture-login')</script>"
+            )
             return
         body = (
             "<meta charset=utf-8><table><tr><th>课程名称</th><th>星期</th><th>时间</th>"
@@ -375,18 +458,28 @@ def test_suat_default_browser_extension_syncs_repeats_and_moves_classes(
         )
         if grid:
             headers = "".join(f"<th>周{d}</th>" for d in "一二三四五")
+            tile = (
+                "<div class=tdHtml><div class=course-name>线性代数</div><div>DEMO101-01</div>"
+                "<div>(1~2(单),2~2(双)周)&nbsp;(3节)&nbsp;模拟 A202&nbsp;&nbsp;示例教师</div></div>"
+            )
             body = (
                 "<meta charset=utf-8><table><thead><tr><th>节次</th>" + headers + "</tr></thead><tbody>"
-                "<tr><th>第3节 11:00-11:45</th><td><span class=course-name>线性代数</span>"
-                "(1-2周)(3节)地点：A202</td><td></td><td></td><td></td><td></td></tr></tbody></table>"
+                "<tr><th>第3节 11:00 ~ 11:45</th><td>"
+                + tile
+                + tile
+                + "</td><td></td><td></td><td></td><td></td></tr></tbody></table>"
             )
-        route.fulfill(content_type="text/html; charset=utf-8", body=body)
+        route.fulfill(
+            content_type="text/html; charset=utf-8",
+            body=f"<p>学期起始日期: {MONDAY}</p><p>全部周次</p>" + body,
+        )
 
     context.route("https://jw.suat-sz.edu.cn/**", school)
 
-    def handoff():
+    def handoff(first=False):
         school_page.goto(opened.get(timeout=8), wait_until="commit")
-        school_page.get_by_role("button", name="同步到 UniLife", exact=True).click(timeout=12000)
+        if first:
+            school_page.get_by_role("link", name="完成模拟登录").click(timeout=12000)
 
     try:
         manual = dict(
@@ -399,28 +492,31 @@ def test_suat_default_browser_extension_syncs_repeats_and_moves_classes(
         assert page.request.put(api + "/api/schedule/blocks/" + manual["id"], data=manual).ok
         endpoint = api + f"/api/schedule?start={MONDAY}&end={MONDAY + timedelta(weeks=2)}"
         ui = page.get_by_label("深圳理工课表同步")
-        sync = ui.get_by_role("button", name="同步深理工教务")
+        sync = ui.get_by_role("button", name="导入教务信息")
+        ui.get_by_label("考试安排", exact=True).check()
+        ui.get_by_label("各学期成绩", exact=True).check()
         sync.click()
-        dialog = page.get_by_role("dialog", name="深理工学期设置")
-        dialog.get_by_label("教学第一周的周一").fill(str(MONDAY))
-        dialog.get_by_label("学期周数").fill("2")
-        dialog.get_by_role("button", name="打开默认浏览器同步").click()
-        handoff()
+        handoff(first=True)
         ui.get_by_label("第1节开始").fill("09:00")
         ui.get_by_label("第1节结束").fill("10:00")
         ui.get_by_role("button", name="应用节次时间").click()
         expect(ui).to_contain_text("新增 2、修改 0、移除 0")
+        expect(ui).to_contain_text("读到考试 1 场、成绩 1 条")
+        academic = page.request.get(api + "/api/schools/suat/records").json()
+        assert [(e["location"], e["seat"]) for e in academic["exams"]] == [("模拟校区 A楼 A101", "8")]
+        assert academic["grades"][0]["grade"] == "85"
         expect(page.get_by_label("一周日程").get_by_text("深理工数学", exact=True)).to_be_visible()
         first = page.request.get(endpoint).json()["blocks"]
         sync.click()
         handoff()
-        expect(ui).to_contain_text("新增 0、修改 0、移除 0")
+        expect(ui).to_contain_text("新增 0、修改 0、移除 0", timeout=20000)
+        expect(ui).to_contain_text("本次新增或更新 0 场考试、0 条成绩")
         assert page.request.get(endpoint).json()["blocks"] == first
         day, clock = "周二", "10:00-12:00"
         sync.click()
         handoff()
         confirm = ui.get_by_role("button", name="确认更新此学期")
-        expect(confirm).to_be_visible()
+        expect(confirm).to_be_visible(timeout=20000)
         assert page.request.get(endpoint).json()["blocks"] == first
         # Another local client saves its manual record after this preview was generated.
         assert page.request.put(api + "/api/schedule/blocks/" + manual["id"], data=manual).ok
@@ -445,7 +541,7 @@ def test_suat_default_browser_extension_syncs_repeats_and_moves_classes(
         grid = True
         sync.click()
         handoff()
-        expect(confirm).to_be_visible()
+        expect(confirm).to_be_visible(timeout=20000)
         ui.get_by_role("button", name="取消同步").click()
         expect(ui).to_contain_text("已取消本次同步")
         assert page.request.get(endpoint).json()["blocks"] == blocks
@@ -454,8 +550,47 @@ def test_suat_default_browser_extension_syncs_repeats_and_moves_classes(
         confirm.click()
         expect(page.get_by_label("一周日程").get_by_text("线性代数", exact=True)).to_be_visible()
         grid_blocks = page.request.get(endpoint).json()["blocks"]
+        assert {(b["location"], b["teacher"]) for b in grid_blocks if b["school"] == "suat"} == {
+            ("模拟 A202", "示例教师")
+        }
         assert [(b["start"][11:16], b["end"][11:16]) for b in grid_blocks if b["school"] == "suat"] == [
             ("11:00", "11:45")
         ] * 2
     finally:
         context.close()
+
+
+def test_file_import_uses_the_same_parser_for_nested_week_ranges(workbench):
+    page, api = workbench
+    school = page.get_by_label("深圳理工课表同步", exact=True)
+    school.get_by_text("不用扩展，导入文件或粘贴表格", exact=True).click()
+    content = school.get_by_role("textbox", name="表格内容", exact=True)
+    source = """<p>学期起始日期: 2027-03-08</p><table><thead><tr><th>时间</th><th>星期一</th><th>星期二</th><th>星期三</th><th>星期四</th><th>星期五</th></tr></thead><tbody>
+    <tr><th>第1节<br>8:30 ~ 9:10</th><td><div class="tdHtml"><div class="course-name">演示课</div><div>DEMO-01</div>
+    <div>(2~4(双),8~16(双)周)&nbsp;(1节)&nbsp;A区 101&nbsp;&nbsp;演示教师</div></div></td></tr>
+    </tbody></table><script>throw Error('School HTML should never run')</script>"""
+    content.fill(source)
+    go = school.get_by_role("button", name="导入这份表格")
+    go.click()
+    expect(school).to_contain_text("共 7 个时段，新增 7")
+    stored = page.request.get(api + "/api/schedule?start=2027-03-08&end=2027-07-01").json()["blocks"]
+    assert sorted((date.fromisoformat(b["start"][:10]) - MONDAY).days // 7 + 1 for b in stored) == [
+        2,
+        4,
+        8,
+        10,
+        12,
+        14,
+        16,
+    ]
+    assert {(b["start"][11:16], b["end"][11:16], b["location"], b["teacher"]) for b in stored} == {
+        ("08:30", "09:10", "A区 101", "演示教师")
+    }
+    go.click()
+    expect(school).to_contain_text("新增 0、修改 0、移除 0")
+    school.get_by_label("导入表格类型").select_option("grades")
+    content.fill(
+        "<h3>2026-2027-1</h3><table><tr><td>课程名称</td><td>学分</td><td>绩点</td><td>成绩</td></tr><tr><td>样例</td><td>3</td><td>3.0</td><td>合格</td></tr></table>"
+    )
+    go.click()
+    expect(school).to_contain_text("读到考试 0 场、成绩 1 条")

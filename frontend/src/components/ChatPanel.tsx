@@ -85,7 +85,7 @@ export function ChatPanel({
   run: AgentRun
   revision: number
   refresh: () => void
-  view: 'agenda' | 'assets' | 'simulation'
+  view: 'agenda' | 'assets' | 'simulation' | 'life' | 'campus' | 'settings'
   week?: string
 }) {
   const [selected, setSelected] = useState(lastSession)

@@ -5,6 +5,8 @@ import type { AgentRun } from '../api/useRun'
 import type { Outcome } from '../types/api'
 
 const tools: Record<string, string> = {
+  record_life:'保存生活记录',query_life:'查询生活记录',
+  estimate_fitness:'计算成人训练参考',check_arrival:'核算校园赶路时间',prepare_invitation:'准备小组邀约',
   route: '识别请求',
   notice: '核对通知与前置要求',
   schedule: '安排任务',

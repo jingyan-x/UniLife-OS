@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "UniLife OS 深圳理工课表同步",
-  "description": "从已登录的深圳理工个人课表同步到本机 UniLife OS，或导出为 CSV。",
-  "version": "1.2.0",
+  "description": "将本人选中的深理工课表、考试与成绩同步到本机 UniLife OS。",
+  "version": "1.4.1",
   "permissions": ["storage"],
   "host_permissions": ["http://127.0.0.1/*"],
   "background": {"service_worker": "sync-worker.js"},
@@ -11,7 +11,11 @@
     "js": ["timetable.js", "export.js"],
     "run_at": "document_idle"
   }, {
-    "matches": ["http://127.0.0.1/suat-connect"],
+    "matches": ["https://jw.suat-sz.edu.cn/student/for-std/exam-arrange*", "https://jw.suat-sz.edu.cn/student/for-std/grade/sheet*"],
+    "js": ["timetable.js", "portal.js"],
+    "run_at": "document_idle"
+  }, {
+    "matches": ["http://127.0.0.1/suat-connect", "http://127.0.0.1/", "http://localhost/"],
     "js": ["connect.js"],
     "run_at": "document_idle"
   }]

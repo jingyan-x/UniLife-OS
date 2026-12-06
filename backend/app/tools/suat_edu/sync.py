@@ -12,6 +12,8 @@ from ...agents.harness import RequestError
 from ...models.contracts import Contract
 from ...storage.local import Conflict
 from .adapter import MissingPeriods, SchoolAdapter, Term
+from .browser import BrowserTable, BrowserConnection
+from .academic import projection
 
 
 class Changes(Contract):
@@ -32,7 +34,9 @@ def reconcile(store, school, term, blocks, *, apply, expected=None):
     old = {
         b["id"]: b
         for b in rows["block"]
-        if b.get("school") == school and b.get("term_start") == str(term.start)
+        if b.get("school") == school
+        and b.get("kind") == "class"
+        and b.get("term_start") == str(term.start)
     }
     if any(b["id"] in blocks and b["id"] not in old for b in rows["block"]):
         raise Conflict("课程编号与其他来源的记录重叠。")
@@ -59,20 +63,27 @@ def reconcile(store, school, term, blocks, *, apply, expected=None):
 
 
 class SyncStatus(Contract):
+    extension_version: str | None = None
+    source: Literal["browser", "file"] = "browser"
     id: UUID = Field(default_factory=uuid4)
-    state: Literal["waiting", "reading", "needs_times", "review", "done", "cancelled", "failed"] = (
-        "waiting"
-    )
-    term: Term
+    state: Literal[
+        "waiting", "reading", "needs_term", "needs_times", "review", "done", "cancelled", "failed"
+    ] = "waiting"
+    term: Term | None
+    observed_start: str | None = None
+    resources: list[str] = Field(default_factory=lambda: ["timetable"])
+    academic: dict | None = None
+    skipped: list[str] = Field(default_factory=list)
     missing: list[int] = Field(default_factory=list)
     changes: Changes | None = None
     error: str | None = None
 
 
 class Operation:
-    def __init__(self, term):
-        self.status = SyncStatus(term=term)
-        self.cancelled, self.connected = Event(), Event()
+    def __init__(self, term, resources):
+        self.status = SyncStatus(term=term, resources=list(resources))
+        self.academic = None
+        self.cancelled, self.connected = Event(), BrowserConnection()
         self.payload = None
         self.blocks = {}
         self.expires = None
@@ -81,6 +92,7 @@ class Operation:
         self.cancelled.set()
         self.payload = None
         self.blocks.clear()
+        self.academic = None
 
 
 class SchoolSync:
@@ -91,11 +103,13 @@ class SchoolSync:
 
     def status(self):
         job = self.current
+        if job and job.connected.version:
+            job.status.extension_version = job.connected.version
         if (
             job
             and job.expires
             and datetime.now(timezone.utc) >= job.expires
-            and job.status.state in ("needs_times", "review")
+            and job.status.state in ("needs_term", "needs_times", "review")
         ):
             job.status.state, job.status.error = "failed", "预览已过期，请重新同步。"
             job.clear()
@@ -103,23 +117,54 @@ class SchoolSync:
             job.status.state = "reading"
         return job.status if job else None
 
-    def start(self, term):
+    def start(self, term, resources=("timetable",), file=None):
         state = self.status()
-        if state and state.state in ("waiting", "reading", "needs_times", "review"):
+        if state and state.state in ("waiting", "reading", "needs_term", "needs_times", "review"):
             raise RequestError(409, "sync_busy", "已有同步正在进行。")
-        self.current = job = Operation(term)
-        task = asyncio.create_task(self._receive(job))
+        self.current = job = Operation(term, resources)
+        if file is not None:
+            job.status.source = "file"
+        task = asyncio.create_task(self._receive(job, file))
         self.tasks.add(task)
         task.add_done_callback(self.tasks.discard)
         return job.status
 
-    async def _receive(self, job):
+    async def _receive(self, job, file=None):
         try:
-            payload = await asyncio.to_thread(self.adapter.capture, job.cancelled, job.connected)
+            if file is not None:
+                payload = file
+            elif job.status.term is None:
+                payload = await asyncio.to_thread(
+                    self.adapter.capture,
+                    job.cancelled,
+                    job.connected,
+                    automatic=True,
+                    resources=job.status.resources,
+                )
+            else:
+                payload = await asyncio.to_thread(self.adapter.capture, job.cancelled, job.connected)
             if job.cancelled.is_set():
                 return
-            job.payload = payload
+            table = payload if isinstance(payload, BrowserTable) else BrowserTable(payload, None)
+            job.payload = table.csv
+            job.academic = table
+            job.status.skipped = list(table.skipped)
+            job.status.observed_start = table.first_monday
             job.expires = datetime.now(timezone.utc) + timedelta(minutes=15)
+            if not table.csv:
+                self.finish(job)
+                return
+            if job.status.term is None:
+                try:
+                    saved = self.store.get("school_config", self.adapter.school)["term"]
+                except KeyError:
+                    saved = None
+                job.status.term = self.adapter.infer_term(table, saved)
+            if not job.status.term or (
+                table.first_monday and str(job.status.term.start) != table.first_monday
+            ):
+                job.status.state = "needs_term"
+                return
             self.prepare(job)
         except Exception as exc:
             if not job.cancelled.is_set():
@@ -160,8 +205,26 @@ class SchoolSync:
             )
             job.status.state, job.status.error = "review", "预览后日程有变化，请核对最新差异。"
             return
-        job.status.state = "done"
-        job.status.error = None
+        self.finish(job)
+
+    def finish(self, job):
+        table = job.academic
+        if table and any(s in job.status.resources for s in ("exams", "grades")):
+            try:
+                job.status.academic = projection(self.store, table.exams, table.grades)
+            except Exception:
+                job.status.state = "failed"
+                job.status.error = (
+                    "课表已保存；" if job.status.changes else ""
+                ) + "考试或成绩未能写入，请重新导入。"
+                job.clear()
+                return
+        job.status.state = "failed" if set(job.status.skipped) == set(job.status.resources) else "done"
+        job.status.error = (
+            "本次没有读到所选服务。请在学校门户打开相应页面后重试。"
+            if job.status.state == "failed"
+            else None
+        )
         job.clear()
 
     def get(self, key, states):

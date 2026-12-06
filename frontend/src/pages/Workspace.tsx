@@ -11,8 +11,18 @@ import type { Outcome, Profile } from '../types/api'
 import { Agenda } from './Agenda'
 import { Assets } from './Assets'
 import { Simulation } from './Simulation'
+import { Life } from './Life'
+import { CampusTools } from './CampusTools'
+import { ModelSettings } from './ModelSettings'
 
-const views = { agenda: '情报与日程', assets: '数字资产', simulation: '负载推演' }
+const views = {
+  agenda: '情报与日程',
+  life: '生活记录',
+  campus: '校园工具',
+  assets: '数字资产',
+  simulation: '负载推演',
+  settings: '模型设置',
+}
 type View = keyof typeof views
 export function Workspace() {
   const [view, setView] = useState<View>('agenda')
@@ -69,12 +79,15 @@ export function Workspace() {
         select('assets')
         setForms(null)
       } else if (tool === 'simulate') select('simulation')
+      else if (tool === 'record_life' || tool === 'query_life') select('life')
     } else if (event.type === 'hitl_required') openPane(request.session_id ? 'chat' : 'trace')
     else if (
       event.type === 'tool_result' &&
       request.session_id &&
       event.payload.ok &&
-      ['asset', 'notice', 'schedule', 'reschedule_overdue_tasks'].includes(event.payload.tool || '')
+      ['asset', 'notice', 'schedule', 'reschedule_overdue_tasks', 'record_life'].includes(
+        event.payload.tool || '',
+      )
     )
       refresh()
     else if (
@@ -162,6 +175,17 @@ export function Workspace() {
                 </button>
               ))}
             </nav>
+            {visited.includes('life') && (
+              <div hidden={view !== 'life'}>
+                <Life revision={revision} refresh={refresh} />
+              </div>
+            )}
+            {visited.includes('campus') && (
+              <div hidden={view !== 'campus'}>
+                <CampusTools refresh={refresh} start={run.start} />
+              </div>
+            )}
+            {view === 'settings' && <ModelSettings />}
             <div hidden={view !== 'agenda'}>
               <Agenda
                 onWeek={setAgendaWeek}

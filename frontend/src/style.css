@@ -475,6 +475,127 @@ small {
   border-bottom: 1px dotted var(--rule);
   font-size: 0.9rem;
 }
+.setup-steps {
+  list-style: decimal;
+  padding-left: 1.4rem;
+  line-height: 1.7;
+}
+.guide-card {
+  padding: 0.7rem 0.9rem;
+  border-left: 2px solid var(--sage);
+  background: var(--surface);
+  margin: 0.5rem 0;
+}
+.guide-card button,
+.guide-card a {
+  margin-right: 0.6rem;
+}
+.sync-choices {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.1rem;
+  margin: 0 0 0.6rem;
+}
+.sync-choices legend {
+  font-weight: 600;
+  margin-bottom: 0.3rem;
+}
+.sync-choices input {
+  accent-color: var(--wine);
+}
+.view-nav {
+  flex-wrap: wrap;
+  column-gap: clamp(0.65rem, 1.8vw, 1.5rem);
+  row-gap: 0;
+}
+.tool-switches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin: 0.75rem 0 1rem;
+}
+.tool-switches button {
+  background: transparent;
+  color: var(--muted);
+  border-radius: 2rem;
+  padding: 0.35rem 0.7rem;
+  font-size: 0.88rem;
+}
+.tool-switches button[aria-pressed='true'] {
+  background: #e8e2d6;
+  color: var(--ink);
+  font-weight: 650;
+}
+.native-form {
+  margin: 0.7rem 0 1rem;
+}
+.native-form label,
+.native-work > label {
+  display: block;
+  margin: 0.35rem 0;
+}
+.native-work input:not([type='checkbox']),
+.native-work textarea,
+.native-work select {
+  padding: 0.38rem 0.55rem;
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: 0.45rem;
+  max-width: 100%;
+}
+.native-work textarea {
+  display: block;
+  width: 100%;
+  min-height: 3.4rem;
+}
+.native-form .fields {
+  margin: 0.5rem 0;
+}
+.native-form .secondary {
+  margin: 0.35rem 0;
+}
+.native-work h3 {
+  margin-top: 0.85rem;
+}
+.native-work .readings,
+.calculation {
+  background: #ebe8dd;
+  padding: 0.65rem 0.85rem;
+  border-left: 3px solid var(--sage);
+  margin: 0.65rem 0;
+}
+.record-list {
+  list-style: none;
+  padding: 0;
+  margin: 0.7rem 0;
+}
+.record-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.75rem;
+  border-bottom: 1px dotted var(--rule);
+  padding: 0.45rem 0;
+}
+.record-list .native-form {
+  margin: 0;
+}
+.native-work a {
+  color: var(--wine);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.rule-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.7fr) minmax(0, 1fr) auto;
+  gap: 0.3rem;
+  margin: 0.35rem 0;
+}
+.rule-row small {
+  grid-column: 1/-1;
+}
 .school-actions,
 .period-row {
   display: flex;
@@ -486,6 +607,16 @@ small {
   color: var(--muted);
   text-decoration: underline;
   text-underline-offset: 3px;
+}
+.school-sync a.extension-download,
+.school-sync a.extension-download:visited {
+  color: #245b83;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.school-sync a.extension-download:hover {
+  color: #153e5c;
 }
 .school-sync p,
 .school-review {

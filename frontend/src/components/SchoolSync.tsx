@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { API_ORIGIN, api, explain, json } from '../api/client'
+import { ExtensionGuide } from './ExtensionGuide'
+import { LocalTimetable, type LocalInput } from './LocalTimetable'
 
 interface Term {
   start: string
@@ -7,9 +9,24 @@ interface Term {
   periods: Record<string, string>
 }
 interface Job {
+  extension_version?: string | null
   id: string
-  state: 'waiting' | 'reading' | 'needs_times' | 'review' | 'done' | 'cancelled' | 'failed'
-  term: Term
+  state:
+    | 'waiting'
+    | 'reading'
+    | 'needs_term'
+    | 'needs_times'
+    | 'review'
+    | 'done'
+    | 'cancelled'
+    | 'failed'
+  term: Term | null
+  observed_start?: string | null
+  academic?: {
+    observed: { exams: number; grades: number }
+    updated: { exams: number; grades: number }
+  } | null
+  skipped?: string[]
   missing: number[]
   error: string | null
   changes: {
@@ -28,9 +45,11 @@ interface State {
 const path = '/schools/suat/timetable'
 const blank: Term = { start: '', weeks: 20, periods: {} }
 const pending = (job?: Job | null) =>
-  job && ['waiting', 'reading', 'needs_times', 'review'].includes(job.state)
+  job && ['waiting', 'reading', 'needs_term', 'needs_times', 'review'].includes(job.state)
 
-export function SchoolSync({ busy, onSaved }: { busy: boolean; onSaved: (term: Term) => void }) {
+const objects = { timetable: '课表', exams: '考试安排', grades: '各学期成绩' }
+export function SchoolSync({ busy, onSaved }: { busy: boolean; onSaved: (term: Term | null) => void }) {
+  const [resources, setResources] = useState<string[]>(['timetable'])
   const [state, setState] = useState<State>()
   const [attempt, setAttempt] = useState(0)
   const [error, setError] = useState('')
@@ -40,6 +59,7 @@ export function SchoolSync({ busy, onSaved }: { busy: boolean; onSaved: (term: T
   const onDone = useRef(onSaved)
   onDone.current = onSaved
   const job = state?.job
+  const preferredTerm = state?.last_term ?? job?.term
   const waiting = job?.state === 'waiting' || job?.state === 'reading'
   useEffect(() => {
     let timer: number
@@ -67,12 +87,19 @@ export function SchoolSync({ busy, onSaved }: { busy: boolean; onSaved: (term: T
       clearTimeout(timer)
     }
   }, [attempt])
-  async function action(suffix: string, term?: Term) {
+  async function action(suffix: string, term?: Term | LocalInput) {
     if (sending) return
     setSending(true)
     setError('')
     try {
-      const result = await api<Job>(path + suffix, term ? json('POST', term) : { method: 'POST' })
+      const result = await api<Job>(
+        path + suffix,
+        suffix === '/auto'
+          ? json('POST', { resources })
+          : term
+            ? json('POST', term)
+            : { method: 'POST' },
+      )
       watch.current = result.id
       setState((s) => ({ last_term: s?.last_term ?? null, job: result }))
       setEdit(false)
@@ -85,40 +112,83 @@ export function SchoolSync({ busy, onSaved }: { busy: boolean; onSaved: (term: T
   }
   return (
     <section className="school-sync" aria-label="深圳理工课表同步">
+      <fieldset className="sync-choices" disabled={!!pending(job) || sending}>
+        <legend>从本人教务导入</legend>
+        {Object.entries(objects).map(([key, label]) => (
+          <label key={key}>
+            <input
+              type="checkbox"
+              checked={resources.includes(key)}
+              onChange={(e) =>
+                setResources((s) => (e.target.checked ? [...s, key] : s.filter((x) => x !== key)))
+              }
+            />{' '}
+            {label}
+          </label>
+        ))}
+      </fieldset>
       <div className="school-actions">
         <button
           className="secondary"
-          disabled={busy || sending || !!pending(job) || !state}
-          onClick={() => {
-            if (state?.last_term) void action('', state.last_term)
-            else setEdit(true)
-          }}
+          disabled={busy || sending || !!pending(job) || !state || !resources.length}
+          onClick={() => void action('/auto')}
         >
-          同步深理工教务
+          导入教务信息
         </button>
-        {state?.last_term && !pending(job) && (
+        {preferredTerm && !pending(job) && (
           <button className="text-btn" disabled={busy || sending} onClick={() => setEdit(true)}>
             学期设置
           </button>
         )}
-        <a href={API_ORIGIN + '/api/schools/suat/extension.zip'}>下载浏览器扩展</a>
       </div>
+      <ExtensionGuide handshake={job?.extension_version} />
+      <LocalTimetable
+        disabled={!!pending(job) || sending || busy}
+        submit={(body) => action('resource' in body ? '/academic-file' : '/file', body)}
+      />
+      <p className="muted">
+        使用默认浏览器中当前登录的本人账号。换账号可先到{' '}
+        <a href="https://jw.suat-sz.edu.cn" target="_blank" rel="noreferrer">
+          学校门户
+        </a>{' '}
+        切换。共用电脑请分开使用浏览器配置和 UniLife 数据目录。
+      </p>
       {edit && (
         <TermSettings
-          term={state?.last_term ?? blank}
+          term={
+            job?.state === 'needs_term'
+              ? {
+                  ...blank,
+                  ...(preferredTerm ?? {}),
+                  start: job.observed_start || preferredTerm?.start || '',
+                }
+              : (preferredTerm ?? blank)
+          }
           close={() => setEdit(false)}
-          start={(term) => void action('', term)}
+          start={(term) => void action(job?.state === 'needs_term' ? '/' + job.id + '/times' : '', term)}
+          captured={job?.state === 'needs_term'}
           sending={sending}
           error={error}
         />
       )}
       {waiting && (
         <p aria-live="polite">
-          {job.state === 'waiting' ? '正在连接默认浏览器中的扩展。' : '浏览器已连接。'}
-          请在学校页面选好本学期的完整个人课表，点击「同步到 UniLife」。
+          {job.state === 'waiting'
+            ? '已发起导入。请在默认浏览器完成学校登录；若个人课表已经打开但这里仍在等待，请加载扩展，取消本次等待后重新点导入。'
+            : job.extension_version === 'legacy'
+              ? '旧版扩展已连通。请在学校页点「同步到 UniLife」。若提示无法识别周次，请使用下方文件导入，或更新到 1.4.1。'
+              : '扩展已连接，正在读取所选的教务页面。课表请保持「全部周次」视图。'}
         </p>
       )}
-      {job?.state === 'needs_times' && (
+      {job?.state === 'needs_term' && (
+        <p>
+          课表已收到，缺少可确认的学期范围。
+          <button className="text-btn" onClick={() => setEdit(true)}>
+            补充学期范围
+          </button>
+        </p>
+      )}
+      {job?.state === 'needs_times' && job.term && (
         <PeriodSettings
           key={job.id}
           job={job}
@@ -159,13 +229,25 @@ export function SchoolSync({ busy, onSaved }: { busy: boolean; onSaved: (term: T
         </button>
       )}
       {job?.state === 'failed' && <p role="alert">{job.error}</p>}
-      {job?.state === 'done' && job.changes && (
+      {job?.state === 'done' && job.changes && job.term && (
         <p className="muted" aria-live="polite">
           同步完成 · 学期始于 {job.term.start} · 共 {job.changes.total} 个时段，新增 {job.changes.added}
           、修改 {job.changes.updated}、移除 {job.changes.removed}。
         </p>
       )}
       {job?.state === 'cancelled' && <p className="muted">已取消本次同步。</p>}
+      {job?.academic && (
+        <p aria-live="polite">
+          读到考试 {job.academic.observed.exams} 场、成绩 {job.academic.observed.grades}{' '}
+          条；本次新增或更新 {job.academic.updated.exams} 场考试、{job.academic.updated.grades} 条成绩。
+        </p>
+      )}
+      {!!job?.skipped?.length && (
+        <p role="alert">
+          未能确认这些页面：{job.skipped.map((k) => objects[k as keyof typeof objects]).join('、')}
+          。已有记录保留。
+        </p>
+      )}
       {error && !edit && (
         <p role="alert">
           {error} <button onClick={() => setAttempt((n) => n + 1)}>重新读取状态</button>
@@ -181,12 +263,14 @@ function TermSettings({
   start,
   sending,
   error,
+  captured = false,
 }: {
   term: Term
   close: () => void
   start: (t: Term) => void
   sending: boolean
   error: string
+  captured?: boolean
 }) {
   const ref = useRef<HTMLDialogElement>(null)
   const [first, setFirst] = useState(term.start)
@@ -215,7 +299,15 @@ function TermSettings({
           </button>
         </div>
         <p className="muted">
-          首次使用请解压浏览器扩展，在默认 Edge 或 Chrome 的扩展管理页加载该文件夹。登录在学校页面完成。
+          用默认 Edge 或 Chrome 打开{' '}
+          <a href="https://jw.suat-sz.edu.cn" target="_blank" rel="noreferrer">
+            学校教务
+          </a>
+          ，在个人课表核对「学期起始日期」和教学周。首次使用请先加载{' '}
+          <a className="extension-download" href={API_ORIGIN + '/api/schools/suat/extension.zip'}>
+            课表扩展
+          </a>
+          。密码和验证码只在学校页面填写。
         </p>
         <div className="fields">
           <label>
@@ -243,7 +335,7 @@ function TermSettings({
         )}
         {(invalid || error) && <p role="alert">{invalid || error}</p>}
         <button className="primary" disabled={sending}>
-          打开默认浏览器同步
+          {captured ? '应用到已读取的课表' : '按此学期手动同步'}
         </button>
       </form>
     </dialog>
@@ -265,6 +357,7 @@ function PeriodSettings({
       onSubmit={(e) => {
         e.preventDefault()
         const fields = new FormData(e.currentTarget)
+        if (!job.term) return
         const periods = { ...job.term.periods }
         for (const p of job.missing) periods[p] = fields.get('a' + p) + '-' + fields.get('z' + p)
         submit({ ...job.term, periods })

@@ -1,14 +1,23 @@
 """Receive one user-confirmed timetable from the normal browser's extension."""
+
 from concurrent.futures import Future
+from dataclasses import dataclass
 from hmac import compare_digest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import secrets
+import json
+import re
 import socket
 from threading import Event, Lock
 from time import monotonic
 import webbrowser
 
 from .tables import MAX_BYTES
+
+
+class BrowserConnection(Event):
+    version: str | None = None
+
 
 _CONNECT_PAGE = """<!doctype html>
 <html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
@@ -20,9 +29,48 @@ _CONNECT_PAGE = """<!doctype html>
 </body></html>""".encode("utf-8")
 
 
+@dataclass(frozen=True)
+class BrowserTable:
+    csv: bytes
+    first_monday: str | None
+    exams: tuple = ()
+    grades: tuple = ()
+    skipped: tuple = ()
+
+
 def read_from_default_browser(cancelled: Event, course_page_open: Event, *, timeout: float) -> bytes:
+    return receive_table(cancelled, course_page_open, timeout=timeout).csv
+
+
+def receive_table(
+    cancelled: Event,
+    course_page_open: Event,
+    *,
+    timeout: float,
+    automatic=False,
+    resources=("timetable",),
+) -> BrowserTable:
     token = secrets.token_hex(32)
-    result: Future[bytes] = Future()
+    result: Future[BrowserTable] = Future()
+    pending = list(resources)
+    parts = {}
+    skipped = []
+    first_monday = None
+    landing = _CONNECT_PAGE
+    if automatic:
+        entry = (
+            "https://jw.suat-sz.edu.cn/"
+            + "student/for-std/"
+            + {"timetable": "course-table", "exams": "exam-arrange", "grades": "grade/sheet"}[pending[0]]
+        )
+        landing = landing.replace(
+            b"<title>", f'<meta http-equiv="refresh" content="3;url={entry}"><title>'.encode()
+        )
+        if pending[0] != "timetable":
+            landing = landing.replace(
+                b"data-unilife-suat-bridge ",
+                f'data-unilife-suat-bridge data-academic-portal="{pending[0]}" '.encode(),
+            )
     write_lock = Lock()
 
     class Handler(BaseHTTPRequestHandler):
@@ -39,16 +87,18 @@ def read_from_default_browser(cancelled: Event, course_page_open: Event, *, time
                 return
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
-            self.send_header("Content-Length", str(len(_CONNECT_PAGE)))
+            self.send_header("Content-Length", str(len(landing)))
             self.send_header("Cache-Control", "no-store")
             self.send_header("Referrer-Policy", "no-referrer")
             self.send_header("X-Frame-Options", "DENY")
             self.send_header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'")
             self.end_headers()
-            self.wfile.write(_CONNECT_PAGE)
+            self.wfile.write(landing)
 
         def do_POST(self):
-            if self.headers.get("Host") != host or self.path not in {"/suat-ready", "/suat-result"}:
+            nonlocal first_monday
+            paths = {"/suat-result": "timetable", "/suat-exams": "exams", "/suat-grades": "grades"}
+            if self.headers.get("Host") != host or self.path not in {*paths, "/suat-ready"}:
                 self.send_error(404)
                 return
             provided = self.headers.get("Authorization", "")
@@ -59,8 +109,23 @@ def read_from_default_browser(cancelled: Event, course_page_open: Event, *, time
                 self.send_error(410)
                 return
             if self.path == "/suat-ready":
+                version = self.headers.get("X-UniLife-Version", "")
+                version = version if re.fullmatch(r"\d{1,3}\.\d{1,3}\.\d{1,3}", version) else "legacy"
+                if isinstance(course_page_open, BrowserConnection):
+                    course_page_open.version = version
+                if automatic and version == "legacy":
+                    with write_lock:
+                        skipped.extend(s for s in pending if s != "timetable")
+                        pending[:] = [s for s in pending if s == "timetable"]
+                        if not pending and not result.done():
+                            result.set_result(BrowserTable(b"", None, skipped=tuple(skipped)))
                 course_page_open.set()
                 self.send_response(204)
+                self.send_header(
+                    "X-UniLife-Mode", "auto" if automatic and version != "legacy" else "manual"
+                )
+                self.send_header("X-UniLife-Next", pending[0] if pending else "done")
+                self.send_header("Access-Control-Expose-Headers", "X-UniLife-Mode, X-UniLife-Next")
                 self.end_headers()
                 return
 
@@ -72,13 +137,26 @@ def read_from_default_browser(cancelled: Event, course_page_open: Event, *, time
             if not 0 < size <= MAX_BYTES:
                 self.send_error(413)
                 return
-            if self.headers.get_content_type() != "text/csv":
+            kind = paths[self.path]
+            if self.headers.get_content_type() != (
+                "text/csv" if kind == "timetable" else "application/json"
+            ):
                 self.send_error(415)
                 return
             try:
                 payload = self.rfile.read(size)
-                payload.decode("utf-8-sig")
-            except (UnicodeError, socket.timeout, OSError):
+                decoded = payload.decode("utf-8-sig")
+                if kind != "timetable":
+                    from .academic import Exam, Grade
+
+                    rows = json.loads(decoded)
+                    if rows != {"unavailable": True}:
+                        if not isinstance(rows, list) or len(rows) > 3000:
+                            raise ValueError()
+                        rows = tuple(
+                            (Exam if kind == "exams" else Grade).model_validate(x) for x in rows
+                        )
+            except (ValueError, socket.timeout, OSError):
                 self.send_error(400)
                 return
             if len(payload) != size or not payload.strip():
@@ -88,9 +166,32 @@ def read_from_default_browser(cancelled: Event, course_page_open: Event, *, time
                 if cancelled.is_set() or monotonic() >= deadline or result.done():
                     self.send_error(410)
                     return
+                if not pending or pending[0] != kind:
+                    self.send_error(409)
+                    return
+                if kind == "timetable":
+                    parts[kind] = payload
+                    head = self.headers.get("X-UniLife-Term-Start", "")
+                    first_monday = head if re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", head) else None
+                elif isinstance(rows, dict):
+                    skipped.append(kind)
+                else:
+                    parts[kind] = rows
+                pending.pop(0)
                 self.send_response(204)
+                self.send_header("X-UniLife-Next", pending[0] if pending else "done")
+                self.send_header("Access-Control-Expose-Headers", "X-UniLife-Next")
                 self.end_headers()
-                result.set_result(payload)
+                if not pending:
+                    result.set_result(
+                        BrowserTable(
+                            parts.get("timetable", b""),
+                            first_monday,
+                            parts.get("exams", ()),
+                            parts.get("grades", ()),
+                            tuple(skipped),
+                        )
+                    )
 
     with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as bridge:
         host = f"127.0.0.1:{bridge.server_port}"
@@ -108,4 +209,12 @@ def read_from_default_browser(cancelled: Event, course_page_open: Event, *, time
             raise ValueError("已取消教务同步。")
         if result.done():
             return result.result()
-    raise ValueError("默认浏览器同步已超时。请确认课表扩展已加载，并在课表页点击「同步到 UniLife」。")
+    if parts:
+        return BrowserTable(
+            parts.get("timetable", b""),
+            first_monday,
+            parts.get("exams", ()),
+            parts.get("grades", ()),
+            tuple(skipped + pending),
+        )
+    raise ValueError("默认浏览器同步已超时。请确认扩展已加载，完成学校登录后重新导入。")

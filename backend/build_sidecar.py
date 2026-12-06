@@ -25,6 +25,8 @@ def main() -> None:
             str(build / "work"),
             "--paths",
             str(backend),
+            "--paths",
+            str(backend.parent),
             "--add-data",
             f"{backend.parent / 'integrations' / 'suat'}:integrations/suat",
             # These packages read their installed distribution metadata at runtime.

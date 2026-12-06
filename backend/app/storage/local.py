@@ -123,12 +123,14 @@ class Store:
             "path": f"outputs/{run_id}/{key}",
         }
 
-    def save_assets(self, items, expected):
+    def save_assets(self, items, expected, *, records=()):
         """SQLite serializes appends; committed tail is the journal recovery point."""
         with self.transaction() as db:
             rev = db.execute("SELECT value FROM meta WHERE key='revision'").fetchone()
             if (rev[0] if rev else 0) != expected:
                 raise Conflict("资产库已有变化，请重新预览。")
+            for kind,key,body in records:
+                self._put(db,kind,key,body)
             path = self.root / "assets.json"
             tail = db.execute("SELECT value FROM meta WHERE key='asset_tail'").fetchone()
             offset = tail[0] if tail else 1

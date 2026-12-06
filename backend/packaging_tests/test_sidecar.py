@@ -198,6 +198,13 @@ def test_standalone_health_writes_restart_and_isolation(tmp_path, model_origin, 
     )
     proof = b"Independent sidecar upload"
     with running(executable, cwd, data, model_origin) as api:
+        assert "单份 PDF" in api.get("/api/campus/options").json()["templates"]
+        entry = {
+            "id": str(uuid4()),
+            "change": {"kind": "money", "amount": 12.5, "title": "测试午餐", "category": "餐饮"},
+        }
+        assert api.post("/api/life", json=entry).status_code == 200
+        assert api.get("/api/life").json()["finance"]["spent"] == 12.5
         assert api.get("/api/profile").status_code == 404
         assert api.put("/api/profile", json=profile).status_code == 200
         upload = api.post("/api/upload", files={"file": ("proof.txt", proof, "text/plain")})
@@ -244,8 +251,7 @@ def test_standalone_health_writes_restart_and_isolation(tmp_path, model_origin, 
             for script in manifest["content_scripts"]:
                 assert all(extension.read(file) for file in script["js"])
         route = "/api/schools/suat/timetable"
-        term = {"start": "2027-03-08", "weeks": 2}
-        job = api.post(route, json=term)
+        job = api.post(route + "/auto", json={"resources": ["timetable", "exams", "grades"]})
         assert job.status_code == 202
         cutoff = time.monotonic() + 12
         while not mailbox.exists() and time.monotonic() < cutoff:
@@ -255,14 +261,47 @@ def test_standalone_health_writes_restart_and_isolation(tmp_path, model_origin, 
         assert address.hostname == "127.0.0.1" and address.path == "/suat-connect"
         with httpx.Client(base_url=f"http://127.0.0.1:{address.port}", trust_env=False) as bridge:
             assert bridge.get(address.path).status_code == 200
-            headers = {"Authorization": "Bearer " + address.fragment}
-            assert bridge.post("/suat-ready", headers=headers).status_code == 204
+            headers = {"Authorization": "Bearer " + address.fragment, "X-UniLife-Version": "1.4.1"}
+            ready = bridge.post("/suat-ready", headers=headers)
+            assert ready.status_code == 204 and ready.headers["X-UniLife-Mode"] == "auto"
             result = bridge.post(
                 "/suat-result",
-                headers={**headers, "Content-Type": "text/csv"},
+                headers={**headers, "Content-Type": "text/csv", "X-UniLife-Term-Start": "2027-03-08"},
                 content="课程名称,星期,上课时间,周次\n大学物理,周一,10:00-12:00,1-2".encode(),
             )
             assert result.status_code == 204
+            exam = bridge.post(
+                "/suat-exams",
+                headers=headers,
+                json=[
+                    {
+                        "course": "示例考试",
+                        "exam_type": "期末",
+                        "day": "2027-05-13",
+                        "start": "13:30",
+                        "end": "15:00",
+                        "location": "示例 A101",
+                        "seat": "8",
+                    }
+                ],
+            )
+            assert exam.status_code == 204 and exam.headers["X-UniLife-Next"] == "grades"
+            assert (
+                bridge.post(
+                    "/suat-grades",
+                    headers=headers,
+                    json=[
+                        {
+                            "course": "示例课程",
+                            "term": "2026-2027-1",
+                            "grade": "85",
+                            "point": "3.5",
+                            "credits": "2",
+                        }
+                    ],
+                ).status_code
+                == 204
+            )
         cutoff = time.monotonic() + 8
         while time.monotonic() < cutoff:
             state = api.get(route).json()["job"]
@@ -281,6 +320,13 @@ def test_standalone_health_writes_restart_and_isolation(tmp_path, model_origin, 
         db.close()
     assert (data / "uploads" / file_id).read_bytes() == proof
     with running(executable, cwd, data) as restarted:
+        academic = restarted.get("/api/schools/suat/records").json()
+        assert academic["exams"][0]["seat"] == "8" and academic["grades"][0]["grade"] == "85"
+        assert any(
+            row["kind"] == "transcript" and row["origin"] == "suat"
+            for row in restarted.get("/api/assets").json()["items"]
+        )
+        assert restarted.get("/api/life").json()["finance"]["spent"] == 12.5
         assert restarted.get("/api/profile").json()["id"] == profile["id"]
         transcript = restarted.get("/api/chat/sessions/" + session).json()
         assert transcript["turns"][0]["assistant_text"] == "收到。"

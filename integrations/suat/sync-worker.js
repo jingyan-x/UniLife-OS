@@ -3,7 +3,7 @@ const SESSION_MS = 5 * 60 * 1000;
 const MAX_BYTES = 4 * 1024 * 1024;
 
 chrome.runtime.onMessage.addListener((message, sender, respond) => {
-    if (!['suat-connect', 'suat-ready', 'suat-result'].includes(message?.action)) return;
+    if (!['suat-connect', 'suat-ready', 'suat-result','suat-exams','suat-grades'].includes(message?.action)) return;
     handleSync(message, sender).then(respond, () => respond({ok: false}));
     return true;
 });
@@ -25,25 +25,38 @@ async function handleSync(message, sender) {
         return {ok: true};
     }
 
-    if (location.origin !== 'https://jw.suat-sz.edu.cn' || !COURSE_PATH.test(location.pathname)) return {ok: false};
+    const course=COURSE_PATH.test(location.pathname), portal=/^\/student\/for-std\/(?:exam-arrange|grade\/sheet)\/?$/.test(location.pathname);
+    if (location.origin !== 'https://jw.suat-sz.edu.cn' || !(course || portal)) return {ok: false};
     const binding = (await chrome.storage.session.get(key))[key];
     if (!binding || Date.now() >= binding.expires) {
         if (binding) await chrome.storage.session.remove(key);
         return {ok: false};
     }
 
-    const submitting = message.action === 'suat-result';
-    const headers = {Authorization: `Bearer ${binding.token}`};
-    if (submitting) {
+    const submitting = message.action !== 'suat-ready';
+    const headers = {Authorization: `Bearer ${binding.token}`,'X-UniLife-Version':chrome.runtime.getManifest().version};
+    let body;
+    if (message.action==='suat-result') {
+        if(!course)return {ok:false};
         if (typeof message.csv !== 'string' || !message.csv || new TextEncoder().encode(message.csv).length > MAX_BYTES) {
             return {ok: false};
         }
         headers['Content-Type'] = 'text/csv; charset=utf-8';
+        body=message.csv;
+        if (typeof message.firstMonday === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(message.firstMonday))
+            headers['X-UniLife-Term-Start'] = message.firstMonday;
+    } else if(submitting) {
+        const expectedPath=message.action==='suat-exams'?'/student/for-std/exam-arrange':'/student/for-std/grade/sheet';
+        if(!portal || location.pathname.replace(/\/$/,'')!==expectedPath || !(Array.isArray(message.rows) || message.rows?.unavailable===true))return {ok:false};
+        body=JSON.stringify(message.rows);
+        if(new TextEncoder().encode(body).length>MAX_BYTES)return {ok:false};
+        headers['Content-Type']='application/json';
     }
-    const response = await fetch(`${binding.origin}/${submitting ? 'suat-result' : 'suat-ready'}`, {
-        method: 'POST', headers, body: submitting ? message.csv : undefined, credentials: 'omit', redirect: 'error',
+    const response = await fetch(`${binding.origin}/${message.action}`, {
+        method: 'POST', headers, body, credentials: 'omit', redirect: 'error',
         signal: AbortSignal.timeout(6000),
     });
-    if ((response.ok && submitting) || response.status === 410) await chrome.storage.session.remove(key);
-    return {ok: response.ok};
+    const next=response.headers.get('X-UniLife-Next') || 'done';
+    if ((response.ok && submitting && next==='done') || response.status === 410) await chrome.storage.session.remove(key);
+    return {ok: response.ok, next, automatic: !submitting && response.headers.get('X-UniLife-Mode') === 'auto'};
 }

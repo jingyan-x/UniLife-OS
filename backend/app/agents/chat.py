@@ -23,6 +23,10 @@ from ..tools.whatif_simulator_engine import simulate_snapshot
 from .energy import plan_energy
 from .forms import fill_form, ingest_assets
 from .notice_intel_engine import process_notice
+from ..tools.student_life import LifeChange, SaveLife, overview, apply_change
+from ..models.contracts import FieldChange
+from uuid import uuid4
+from typing import Literal
 
 
 def history_messages(turns):
@@ -73,6 +77,70 @@ async def converse(deps, request):
     today = deps.now().astimezone(CAMPUS).date()
 
     @agent.tool_plain
+    async def query_life(
+        section: Literal["finance", "health", "travel", "todos", "reminders"], month: date | None = None
+    ) -> str:
+        """查询用户选择的本机账本、健康训练、旅行、待办或机会提醒。"""
+
+        async def read():
+            return deps.evidence(
+                json.dumps(overview(deps.store, month)[section], ensure_ascii=False, default=str)
+            )
+
+        return await deps.step("query_life", read)
+
+    @agent.tool_plain(sequential=True)
+    async def record_life(change: LifeChange) -> str:
+        """记录收支、预算、日常健康、训练、待办、行程、机会提醒或训练与三餐计划；先向本人展示待写字段。"""
+
+        async def write():
+            revision, _ = deps.store.snapshot()
+            diff = [
+                FieldChange(field=k, before=None, after=v)
+                for k, v in change.model_dump(mode="json", exclude_none=True).items()
+            ]
+            await deps.approve("确认保存生活记录", diff, revision)
+            apply_change(deps.store, SaveLife(id=uuid4(), change=change), expected=revision)
+            return "已保存，工作台已更新。"
+
+        return await deps.step("record_life", write)
+
+    if request.workspace_view in ("campus", "life"):
+        from ..campus_api import Body, Arrival, Invite, arrival_result, poll_info
+        from modules import campus_planning, fitness_plan
+
+        @agent.tool_plain
+        async def estimate_fitness(profile: Body) -> str:
+            """根据用户主动给出的成年人体测参数计算 BMI、维持区间及可选围度估计。"""
+
+            async def calculate():
+                return json.dumps(
+                    fitness_plan.adult_estimates({"eligible": True, **profile.model_dump()}),
+                    ensure_ascii=False,
+                )
+
+            return await deps.step("estimate_fitness", calculate)
+
+        @agent.tool_plain
+        async def check_arrival(trip: Arrival) -> str:
+            """根据校园面积、步速和下一门课，估算能否赶到及最晚出发时间。"""
+
+            async def calculate():
+                return json.dumps(arrival_result(trip, deps.store), ensure_ascii=False, default=str)
+
+            return await deps.step("check_arrival", calculate)
+
+        @agent.tool_plain
+        async def prepare_invitation(meeting: Invite) -> str:
+            """为候选时段生成只分享选项的组会邀约，结合本人日程提示占用。"""
+
+            async def calculate():
+                poll = campus_planning.make_poll(meeting.title, meeting.minutes, meeting.starts)
+                return json.dumps(poll_info(deps.store, poll), ensure_ascii=False)
+
+            return await deps.step("prepare_invitation", calculate)
+
+    @agent.tool_plain
     def read_output(artifact_id: UUID, offset: int = 0) -> str:
         """按字符偏移查看本次查询落盘的长结果，每段最多 1600 字。"""
         return deps.read_output(artifact_id, offset)
@@ -98,7 +166,7 @@ async def converse(deps, request):
                 {
                     "title": a["title"],
                     "kind": a["kind"],
-                    "fields": a["fields"] if title else list(a["fields"]),
+                    "fields": a["fields"] if title and a.get("origin") != "suat" else list(a["fields"]),
                 }
                 for a in deps.store.assets()
                 if not title or title.casefold() in a["title"].casefold()

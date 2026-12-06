@@ -51,18 +51,18 @@ React 工作台通过这些接口获取学生资料、通知、日程、资产�
 
 ### 深理工教务同步接口
 
-React 使用本机 REST 接口发起同步并查询进度。学校登录在默认浏览器完成。扩展只向临时回环接收器传送用户点击确认的课表 CSV，桥接限时五分钟。账号、密码和学校 Cookie 均由浏览器与学校处理，同步与时段换算均在本机执行。
-
-| 方法与路径 | 行为 |
+| 入口 | 用途 |
 | --- | --- |
-| GET `/api/schools/suat/extension.zip` | 下载扩展，源码服务与单文件 Sidecar 均提供相同的五个文件。 |
-| POST `/api/schools/suat/timetable` | 提交 `{"start":"2027-03-08","weeks":18,"periods":{}}`（示例）。返回 202、任务 ID 和状态。第一周须从周一开始；同一进程已有同步时返回 409。 |
-| GET `/api/schools/suat/timetable` | 返回 `job` 与上次成功的 `last_term`。状态依次为等待浏览器、读取，以及按需补节次或核对差异，最后为完成、取消或失败。 |
-| POST `/api/schools/suat/timetable/{id}/times` | 在 `needs_times` 时提交同一学期的设置，例如 `periods={"1":"08:00-08:45"}`。沿用本轮已接收的课表。 |
-| POST `/api/schools/suat/timetable/{id}/confirm?revision={changes.revision}` | 确认预览中的学期差异。预览过期时重新返回最新差异，确认该版本后才写入。 |
-| POST `/api/schools/suat/timetable/{id}/cancel` | 取消等待或预览。未提交的课表留在内存，预览有效期为 15 分钟。 |
+| GET `/api/schools/suat/extension.zip` | 交付带版本号的本机扩展 ZIP；工作台安装向导区分新版版本标记和旧版实际握手。 |
+| POST `/api/schools/suat/timetable/auto` | 主入口。正文如 `{"resources":["timetable","exams","grades"]}`。未指定时只处理课表，收到 202 后查询进度。学校负责登录，扩展仅向本机发送所勾选的表格字段。 |
+| POST `/api/schools/suat/timetable` | 保留手工指定学期的流程，提交第一周周一 `start`、`weeks` 和可选 `periods`。 |
+| GET `/api/schools/suat/timetable` | 返回 `job` 和 `last_term`。可查看扩展连接、需要补学期或节次、待复核、成功、取消或失败，以及每种数据的读取/更新数。 |
+| POST `/api/schools/suat/timetable/{id}/times` | 补充学期范围或节次时钟，处理当前已读课表。 |
+| POST `/api/schools/suat/timetable/{id}/confirm?revision={changes.revision}` 或 `.../{id}/cancel` | 核对变更或取消；过期预览需重新确认。 |
+| POST `/api/schools/suat/timetable/file`、`.../academic-file` | 从本机 HTML/粘贴表格提取后，分别提交 CSV 课表及其第一周日期，或考试/成绩的结构化行。HTML 不进入 API。 |
+| GET `/api/schools/suat/records` | 查看本机的考试明细与各学期成绩。手工日程独立于按学校和学期管理的课表；未读到的考试、成绩保留上次记录。 |
 
-学期归属由学校 ID 和第一周日期共同确定。同步以课程代码（可用时）或课程名称与教师构造课程 ID，再按课程、上课日期和起止时钟生成时段 ID。新增、修改和移除在同一 SQLite 事务提交。已有手工时段和其他学期各自独立。教务块返回 `kind=class, school=suat, term_start`，可带教室、教师及学分。课表没有给出学分时，推演只计已知上课时长。
+规则和文件校验、组会及赶路计算通过 `/api/campus/*` 调用。生活记录使用 `GET/POST /api/life`，写入包含幂等编号与强类型操作。从 Chat 写入相同数据需复核。模型配置使用 `GET/PUT /api/model-settings`，`POST .../catalog` 向所选平台读取模型列表，`POST .../reset` 恢复启动设置；密钥仅用于当前本机进程，GET 不返回密钥。完整接口可在运行中查看 `/docs`。
 
 ## SSE
 
@@ -140,7 +140,7 @@ Windows 上将安装命令的解释器换为 `backend/.venv/Scripts/python.exe`�
 
 ### 工作台浏览器验收
 
-在仓库根目录，使用后端虚拟环境安装 `python -m pip install -e "./backend[dev,browser]"`，并执行 `npm --prefix frontend ci`。安装 Playwright Chromium（`python -m playwright install chromium`），或在 PowerShell 指定已安装的 Edge（`$env:UNILIFE_BROWSER_CHANNEL='msedge'`）。停止已有的 5173 开发服务，然后运行 `python -m pytest frontend/tests`。用例自行启动 Vite 和独立数据目录下的 FastAPI，以 Pydantic AI FunctionModel 代替外部模型，对浏览器、HTTP、文件和数据库进行端到端验收。
+在仓库根目录，使用后端虚拟环境安装 `python -m pip install -e "./backend[dev,browser]"`，并执行 `npm --prefix frontend ci`。安装 Playwright Chromium（`python -m playwright install chromium`），或在 PowerShell 指定已安装的 Edge（`$env:UNILIFE_BROWSER_CHANNEL='msedge'`）。测试在独立的回环端口启动服务，运行 `python -m pytest frontend/tests`。用例自行启动 Vite 和独立数据目录下的 FastAPI，以 Pydantic AI FunctionModel 代替外部模型，对浏览器、HTTP、文件和数据库进行端到端验收。
 
 浏览器会保存个人资料，分别取消和确认通知，刷新后接回审批，上传 Word、Excel 和证明 PDF，下载并重新打开 ZIP 中的文件，也会录入一门课程再比较新增负载。可附 `--basetemp=tmp/stage3-browser` 将各流程截图放在指定的独立测试目录。工作台用会话存储暂存未完成的请求，连接中断后从事件编号续读，刷新标签页时从同一请求重放；终止事件会清除暂存请求。
 

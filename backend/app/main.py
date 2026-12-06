@@ -8,6 +8,8 @@ from fastapi.responses import JSONResponse, StreamingResponse
 
 from .agents.harness import Harness, Models, RequestError
 from .api import router
+from .campus_api import router as campus_router
+from .model_api import router as model_router
 from .core.config import API_VERSION, DEV_ORIGINS, data_directory
 from .models.contracts import (
     AgentRequest,
@@ -21,7 +23,7 @@ from .tools.suat_edu.routes import router as school_router
 from .tools.suat_edu.sync import SchoolSync
 
 
-def create_app(root=None, models=None, workflow=None, *, approval_timeout=600):
+def create_app(root=None, models=None, workflow=None, *, approval_timeout=600, allowed_origins=DEV_ORIGINS):
     async def execute(deps, request):
         from .agents.workflow import run_workflow
 
@@ -43,12 +45,16 @@ def create_app(root=None, models=None, workflow=None, *, approval_timeout=600):
 
     app = FastAPI(title="UniLife OS", version=API_VERSION, lifespan=lifespan)
     app.state.harness = harness
+    app.state.initial_models = harness.models
+    app.state.model_info = {}
     app.state.school_sync = school_sync
     app.include_router(router)
+    app.include_router(campus_router)
+    app.include_router(model_router)
     app.include_router(school_router)
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=list(DEV_ORIGINS),
+        allow_origins=list(allowed_origins),
         allow_methods=["GET", "POST", "PUT"],
         allow_headers=["Content-Type", "Last-Event-ID"],
     )
@@ -64,7 +70,7 @@ def create_app(root=None, models=None, workflow=None, *, approval_timeout=600):
         if (
             request.method in {"POST", "PUT"}
             and origin
-            and origin not in DEV_ORIGINS
+            and origin not in allowed_origins
             and not same_local_origin
         ):
             return JSONResponse(

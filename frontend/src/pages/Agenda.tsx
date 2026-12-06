@@ -13,6 +13,7 @@ import {
 import type { Block, Notice, Schedule } from '../types/api'
 import { FixedBlockDialog } from '../components/FixedBlockDialog'
 import { SchoolSync } from '../components/SchoolSync'
+import { AcademicRecords } from '../components/AcademicRecords'
 
 export function Agenda({
   revision,
@@ -102,10 +103,11 @@ export function Agenda({
         <SchoolSync
           busy={busy}
           onSaved={(term) => {
-            if (week < term.start || week >= shift(term.start, term.weeks * 7)) setWeek(term.start)
+            if (term && (week < term.start || week >= shift(term.start, term.weeks * 7))) setWeek(term.start)
             refresh()
           }}
         />
+        <AcademicRecords revision={revision}/>
         <div className="week-nav">
           <button aria-label="上一周" onClick={() => setWeek(shift(week, -7))}>
             ‹

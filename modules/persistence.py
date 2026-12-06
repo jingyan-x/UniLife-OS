@@ -10,19 +10,21 @@ from copy import deepcopy
 import tempfile
 import os
 from contextlib import contextmanager
+from contextvars import ContextVar
 from functools import wraps
 from pathlib import Path
 from datetime import datetime, timedelta
 from threading import RLock
 from uuid import uuid4
 
-from config import BASE_DIR
+BASE_DIR = Path(__file__).resolve().parents[1]
 from modules.schedule_import import CAMPUS_TZ
 
 DEMO_DATA_FILENAME = "demo_user_data.json"
 DATA_DIR = BASE_DIR / "data"
 DATA_FILE = DATA_DIR / (DEMO_DATA_FILENAME if os.getenv("APP_MODE", "").lower() == "demo" else "user_data.json")
 _DATA_LOCK = RLock()
+_workspace_data = ContextVar("unilife_workspace_data", default=None)
 
 _DEFAULT_DATA = {
     "todos": {},            # {todo_id: bool} — 完成状态覆盖
@@ -67,6 +69,17 @@ class DataFileError(ValueError):
     """The existing data file could not be loaded safely."""
 
 
+@contextmanager
+def workspace_data(values):
+    """Bind shared business operations to a caller-owned transaction."""
+    data = {**deepcopy(_DEFAULT_DATA), **deepcopy(values)}
+    token = _workspace_data.set(data)
+    try:
+        yield data
+    finally:
+        _workspace_data.reset(token)
+
+
 def _serialized(fn):
     @wraps(fn)
     def locked(*args, **kwargs):
@@ -78,6 +91,9 @@ def _serialized(fn):
 @_serialized
 def load_user_data() -> dict:
     """从 JSON 加载用户数据，不存在则用默认结构初始化。"""
+    scoped = _workspace_data.get()
+    if scoped is not None:
+        return deepcopy(scoped)
     try:
         with open(DATA_FILE, "r", encoding="utf-8") as f:
             data = json.load(f)
@@ -103,6 +119,10 @@ def load_user_data() -> dict:
 @_serialized
 def save_user_data(data: dict):
     """保存用户数据到 JSON 文件（原子写入：先写临时文件再重命名，防止写入中断导致数据损坏）。"""
+    scoped = _workspace_data.get()
+    if scoped is not None:
+        scoped.update(deepcopy(data))
+        return
     _write_user_data(DATA_FILE, data)
 
 

@@ -38,6 +38,7 @@ class StudentProfile(Contract):
 
 
 class AssetItem(Contract):
+    origin: Literal["suat"] | None = None
     id: UUID
     file_id: UUID
     title: Text
@@ -182,7 +183,7 @@ class AgentRequest(Contract):
     simulation: SimulationRequest | None = None
     action: Literal["reschedule_overdue_tasks"] | None = None
     session_id: UUID | None = None
-    workspace_view: Literal["agenda", "assets", "simulation"] | None = None
+    workspace_view: Literal["agenda", "assets", "simulation", "life", "campus", "settings"] | None = None
     view_week: date | None = None
 
     @model_validator(mode="after")

@@ -94,7 +94,7 @@ export type Outcome =
   | { kind: 'simulation'; request: Scenario; report: Simulation }
 export type AgentInput = {
   session_id?: string
-  workspace_view?: 'agenda' | 'assets' | 'simulation'
+  workspace_view?: 'agenda' | 'assets' | 'simulation' | 'life' | 'campus' | 'settings'
   view_week?: string
   text?: string
   file_ids?: string[]

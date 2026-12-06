@@ -146,6 +146,9 @@ async def fill_form(deps, request):
         if not asset:
             missing.append(m.requirement)
             continue
+        if asset.get("origin") == "suat":
+            missing.append(f"{m.requirement}（教务成绩摘录可填字段，作为证明请上传原件）")
+            continue
         if m.asset_id in seen:
             continue
         seen.add(m.asset_id)

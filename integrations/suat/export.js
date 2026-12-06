@@ -43,20 +43,54 @@
         const sync = document.createElement('button');
         sync.type = 'button';
         sync.textContent = '同步到 UniLife';
-        sync.addEventListener('click', async event => {
-            if (!event.isTrusted) return;
+        let timer;
+        async function submit(snapshot) {
+            if (sync.disabled) return;
+            clearInterval(timer);
             sync.disabled = true;
             try {
-                const {csv, count} = timetableCsv();
-                const reply = await chrome.runtime.sendMessage({action: 'suat-result', csv});
+                const {csv, count} = snapshot || timetableCsv();
+                const firstMonday = /学期起始日期\s*[:：]\s*(\d{4}-\d{2}-\d{2})/.exec(document.body.innerText)?.[1];
+                const reply = await chrome.runtime.sendMessage({action: 'suat-result', csv, firstMonday});
                 if (!reply?.ok) throw new Error('同步连接已失效，请返回 UniLife 重新发起。');
+                if (['exams','grades'].includes(reply.next)) {
+                    location.assign('https://jw.suat-sz.edu.cn/student/for-std/' + (reply.next==='exams'?'exam-arrange':'grade/sheet'));
+                    return;
+                }
                 status.textContent = `已发送 ${count} 条课程，请在 UniLife 查看导入结果。`;
             } catch (error) {
                 status.textContent = error.message;
                 sync.disabled = false;
             }
-        });
+        }
+        sync.addEventListener('click', event => { if (event.isTrusted) void submit(); });
         panel.prepend(sync);
-        status.textContent = '已连接本机 UniLife。课表显示后可点击「同步到 UniLife」。';
+        status.textContent = '已连接本机 UniLife。请核对页首为本人、学期及全部周次，再点「同步到 UniLife」。';
+        if (response.automatic) {
+            status.textContent = '本机工作台已发起导入，正在等待完整的学期课表。';
+            let previous = '', toggled = false;
+            const deadline = Date.now() + 240000;
+            timer = setInterval(() => {
+                if (Date.now() >= deadline) { clearInterval(timer); return; }
+                const text = document.body.innerText;
+                if (!text.split('\n').some(line => line.trim() === '全部周次')) {
+                    status.textContent = '请选择「全部周次」以自动导入，或核对完整课表后手动同步。';
+                    previous=''; return;
+                }
+                const lab = [...document.querySelectorAll('input[type=checkbox]')].find(el =>
+                    [...(el.labels || [])].some(label => label.innerText.trim()==='含实验') ||
+                    el.parentElement?.innerText.trim()==='含实验');
+                if (lab && !lab.checked) {
+                    if (!toggled) { toggled = true; lab.click(); }
+                    previous=''; return;
+                }
+                try {
+                    const snapshot=timetableCsv();
+                    if (snapshot.csv === previous) void submit(snapshot);
+                    else previous=snapshot.csv;
+                } catch { previous=''; }
+            }, 650);
+            window.addEventListener('pagehide',()=>clearInterval(timer),{once:true});
+        }
     }).catch(() => {});
 })();
