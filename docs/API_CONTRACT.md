@@ -49,6 +49,21 @@ React 工作台通过这些接口获取学生资料、通知、日程、资产�
 
 业务失败使用 `{"error":{"code":"...","message":"..."}}`。请求校验失败为 422，未知 ID 为 404。决定冲突或预览后本地数据发生变化为 409，失效审批为 410。上传支持 TXT、PDF、DOCX、XLSX、PNG、JPEG，单文件上限 20 MiB，过大或格式不支持分别为 413 / 415。每次投喂最多选择 8 份文件。
 
+### 深理工教务同步接口
+
+React 使用本机 REST 接口发起同步并查询进度。学校登录在默认浏览器完成。扩展只向临时回环接收器传送用户点击确认的课表 CSV，桥接限时五分钟。账号、密码和学校 Cookie 均由浏览器与学校处理，同步与时段换算均在本机执行。
+
+| 方法与路径 | 行为 |
+| --- | --- |
+| GET `/api/schools/suat/extension.zip` | 下载扩展，源码服务与单文件 Sidecar 均提供相同的五个文件。 |
+| POST `/api/schools/suat/timetable` | 提交 `{"start":"2027-03-08","weeks":18,"periods":{}}`（示例）。返回 202、任务 ID 和状态。第一周须从周一开始；同一进程已有同步时返回 409。 |
+| GET `/api/schools/suat/timetable` | 返回 `job` 与上次成功的 `last_term`。状态依次为等待浏览器、读取，以及按需补节次或核对差异，最后为完成、取消或失败。 |
+| POST `/api/schools/suat/timetable/{id}/times` | 在 `needs_times` 时提交同一学期的设置，例如 `periods={"1":"08:00-08:45"}`。沿用本轮已接收的课表。 |
+| POST `/api/schools/suat/timetable/{id}/confirm?revision={changes.revision}` | 确认预览中的学期差异。预览过期时重新返回最新差异，确认该版本后才写入。 |
+| POST `/api/schools/suat/timetable/{id}/cancel` | 取消等待或预览。未提交的课表留在内存，预览有效期为 15 分钟。 |
+
+学期归属由学校 ID 和第一周日期共同确定。同步以课程代码（可用时）或课程名称与教师构造课程 ID，再按课程、上课日期和起止时钟生成时段 ID。新增、修改和移除在同一 SQLite 事务提交。已有手工时段和其他学期各自独立。教务块返回 `kind=class, school=suat, term_start`，可带教室、教师及学分。课表没有给出学分时，推演只计已知上课时长。
+
 ## SSE
 
 前端用 `fetch` 发起 **POST `/api/agent/stream`**，发送 `Accept: text/event-stream` 与 JSON `AgentRequest`。其中 `request_id` 是客户端生成的幂等键。每次提交选择一种输入。

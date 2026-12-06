@@ -470,6 +470,45 @@ small {
 .week-grid + button {
   margin-bottom: 0.85rem;
 }
+.school-sync {
+  padding: 0.6rem 0;
+  border-bottom: 1px dotted var(--rule);
+  font-size: 0.9rem;
+}
+.school-actions,
+.period-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+.school-actions a {
+  color: var(--muted);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.school-sync p,
+.school-review {
+  margin: 0.55rem 0;
+}
+.school-review {
+  background: var(--surface);
+  padding: 0.8rem 1rem;
+  border-left: 2px solid var(--sage);
+}
+.school-review ul {
+  list-style: disc;
+  padding-left: 1.3rem;
+}
+.period-row {
+  margin: 0.4rem 0;
+}
+.period-row input {
+  background: var(--paper);
+  border: 1px solid var(--rule);
+  border-radius: 0.3rem;
+  padding: 0.2rem;
+}
 .low {
   background: #dfe9db;
   color: #3c563b;

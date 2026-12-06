@@ -7,12 +7,16 @@ import signal
 import socket
 import sqlite3
 import subprocess
+import sys
 import threading
 import time
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from io import BytesIO
+from urllib.parse import urlsplit
 from uuid import uuid4
+from zipfile import ZipFile
 
 import httpx
 import pytest
@@ -162,7 +166,7 @@ def running(executable: Path, cwd: Path, data: Path, origin=None):
                 child.wait(timeout=10)
 
 
-def test_standalone_health_writes_restart_and_isolation(tmp_path, model_origin):
+def test_standalone_health_writes_restart_and_isolation(tmp_path, model_origin, monkeypatch):
     name = "unilife-backend.exe" if os.name == "nt" else "unilife-backend"
     built = Path(__file__).resolve().parents[1] / "dist" / name
     assert built.is_file(), "Build the sidecar with python backend/build_sidecar.py first"
@@ -173,6 +177,17 @@ def test_standalone_health_writes_restart_and_isolation(tmp_path, model_origin):
     cwd = tmp_path / "empty cwd"
     cwd.mkdir()
     data = tmp_path / "用户资料 A"
+    # Stand in for the OS browser only. The exe opens its real single-use loopback bridge.
+    helper = tmp_path / "test_browser.py"
+    mailbox = tmp_path / "browser_launch"
+    helper.write_text(
+        "import sys\nfrom pathlib import Path\nPath(sys.argv[1]).write_text(sys.argv[2],encoding='utf8')\n",
+        encoding="utf8",
+    )
+    monkeypatch.setenv(
+        "BROWSER",
+        f'"{Path(sys.executable).as_posix()}" "{helper.as_posix()}" "{mailbox.as_posix()}" "%s"',
+    )
     profile = dict(
         id=str(uuid4()),
         grade="大一",
@@ -221,6 +236,40 @@ def test_standalone_health_writes_restart_and_isolation(tmp_path, model_origin):
         assert log[-1]["type"] == "done", log
         item = next(e["payload"]["memory"]["id"] for e in log if e["type"] == "memory_suggestion")
         assert api.put("/api/chat/memories/" + item, json={"decision": "remember"}).status_code == 200
+        download = api.get("/api/schools/suat/extension.zip")
+        download.raise_for_status()
+        with ZipFile(BytesIO(download.content)) as extension:
+            manifest = json.loads(extension.read("manifest.json"))
+            assert manifest["manifest_version"] == 3
+            for script in manifest["content_scripts"]:
+                assert all(extension.read(file) for file in script["js"])
+        route = "/api/schools/suat/timetable"
+        term = {"start": "2027-03-08", "weeks": 2}
+        job = api.post(route, json=term)
+        assert job.status_code == 202
+        cutoff = time.monotonic() + 12
+        while not mailbox.exists() and time.monotonic() < cutoff:
+            time.sleep(0.1)
+        address = urlsplit(mailbox.read_text(encoding="utf8"))
+        mailbox.unlink()
+        assert address.hostname == "127.0.0.1" and address.path == "/suat-connect"
+        with httpx.Client(base_url=f"http://127.0.0.1:{address.port}", trust_env=False) as bridge:
+            assert bridge.get(address.path).status_code == 200
+            headers = {"Authorization": "Bearer " + address.fragment}
+            assert bridge.post("/suat-ready", headers=headers).status_code == 204
+            result = bridge.post(
+                "/suat-result",
+                headers={**headers, "Content-Type": "text/csv"},
+                content="课程名称,星期,上课时间,周次\n大学物理,周一,10:00-12:00,1-2".encode(),
+            )
+            assert result.status_code == 204
+        cutoff = time.monotonic() + 8
+        while time.monotonic() < cutoff:
+            state = api.get(route).json()["job"]
+            if state["state"] == "done":
+                break
+            time.sleep(0.1)
+        assert state["state"] == "done" and state["changes"]["added"] == 2
 
     database = data / "workbench.sqlite3"
     assert database.is_file()
@@ -236,8 +285,11 @@ def test_standalone_health_writes_restart_and_isolation(tmp_path, model_origin):
         transcript = restarted.get("/api/chat/sessions/" + session).json()
         assert transcript["turns"][0]["assistant_text"] == "收到。"
         assert transcript["memories"][0]["status"] == "saved"
+        lessons = restarted.get("/api/schedule?start=2027-03-08&end=2027-03-22").json()["blocks"]
+        assert [(b["title"], b["school"]) for b in lessons] == [("大学物理", "suat")] * 2
     with running(executable, cwd, tmp_path / "用户资料 B") as isolated:
         assert isolated.get("/api/profile").status_code == 404
         assert isolated.get("/api/chat/sessions").json() == []
+        assert isolated.get("/api/schools/suat/timetable").json() == {"job": None, "last_term": None}
     assert list(install.iterdir()) == [executable]
     assert not list(cwd.iterdir())

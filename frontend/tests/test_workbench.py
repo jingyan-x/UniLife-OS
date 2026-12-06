@@ -7,9 +7,11 @@ import socket
 import subprocess
 import threading
 import time
+import webbrowser
 from datetime import date, timedelta
 from io import BytesIO
 from pathlib import Path
+from queue import Queue
 from urllib.error import URLError
 from urllib.request import urlopen
 from uuid import uuid4
@@ -325,3 +327,135 @@ def test_chat_attachment_approval_refreshes_asset_view(workbench):
     button.click()
     expect(page.get_by_label("数字资产", exact=True).get_by_text("志愿证明", exact=True)).to_be_visible()
     expect(chat.get_by_text("已核对工具结果。", exact=True)).to_be_visible()
+
+
+def test_suat_default_browser_extension_syncs_repeats_and_moves_classes(
+    workbench, tmp_path, monkeypatch
+):
+    """Only the OS browser launcher and the school's authenticated page are substituted."""
+    page, api = workbench
+    opened = Queue()
+
+    def open_default(url, *, new):
+        assert new == 2
+        opened.put(url)
+        return True
+
+    monkeypatch.setattr(webbrowser, "open", open_default)
+    extension = tmp_path / "extension"
+    bundle = page.request.get(api + "/api/schools/suat/extension.zip")
+    assert bundle.ok
+    with ZipFile(BytesIO(bundle.body())) as zip_file:
+        for name in ("manifest.json", "timetable.js", "sync-worker.js", "connect.js", "export.js"):
+            extension.mkdir(exist_ok=True)
+            (extension / name).write_bytes(zip_file.read(name))
+    context = page.context.browser.browser_type.launch_persistent_context(
+        tmp_path / "school-profile",
+        headless=True,
+        channel=os.getenv("UNILIFE_BROWSER_CHANNEL") or "chromium",
+        args=[f"--disable-extensions-except={extension}", f"--load-extension={extension}"],
+    )
+    school_url = "https://jw.suat-sz.edu.cn/student/for-std/course-table"
+    context.add_cookies([{"name": "school_fixture", "value": "signed-in", "url": school_url}])
+    school_page = context.new_page()
+    clock = "第1节"
+    day = "周一"
+    grid = False
+
+    def school(route):
+        if not route.request.url.startswith(
+            school_url
+        ) or "school_fixture=signed-in" not in route.request.all_headers().get("cookie", ""):
+            route.fulfill(status=401, body="Sign in on the school site")
+            return
+        body = (
+            "<meta charset=utf-8><table><tr><th>课程名称</th><th>星期</th><th>时间</th>"
+            "<th>周次</th><th>地点</th><th>学分</th></tr><tr>"
+            f"<td>深理工数学</td><td>{day}</td><td>{clock}</td><td>1-2</td><td>A201</td><td>2</td></tr></table>"
+        )
+        if grid:
+            headers = "".join(f"<th>周{d}</th>" for d in "一二三四五")
+            body = (
+                "<meta charset=utf-8><table><thead><tr><th>节次</th>" + headers + "</tr></thead><tbody>"
+                "<tr><th>第3节 11:00-11:45</th><td><span class=course-name>线性代数</span>"
+                "(1-2周)(3节)地点：A202</td><td></td><td></td><td></td><td></td></tr></tbody></table>"
+            )
+        route.fulfill(content_type="text/html; charset=utf-8", body=body)
+
+    context.route("https://jw.suat-sz.edu.cn/**", school)
+
+    def handoff():
+        school_page.goto(opened.get(timeout=8), wait_until="commit")
+        school_page.get_by_role("button", name="同步到 UniLife", exact=True).click(timeout=12000)
+
+    try:
+        manual = dict(
+            id=str(uuid4()),
+            title="个人研讨",
+            kind="class",
+            start=f"{MONDAY}T13:00:00+08:00",
+            end=f"{MONDAY}T14:00:00+08:00",
+        )
+        assert page.request.put(api + "/api/schedule/blocks/" + manual["id"], data=manual).ok
+        endpoint = api + f"/api/schedule?start={MONDAY}&end={MONDAY + timedelta(weeks=2)}"
+        ui = page.get_by_label("深圳理工课表同步")
+        sync = ui.get_by_role("button", name="同步深理工教务")
+        sync.click()
+        dialog = page.get_by_role("dialog", name="深理工学期设置")
+        dialog.get_by_label("教学第一周的周一").fill(str(MONDAY))
+        dialog.get_by_label("学期周数").fill("2")
+        dialog.get_by_role("button", name="打开默认浏览器同步").click()
+        handoff()
+        ui.get_by_label("第1节开始").fill("09:00")
+        ui.get_by_label("第1节结束").fill("10:00")
+        ui.get_by_role("button", name="应用节次时间").click()
+        expect(ui).to_contain_text("新增 2、修改 0、移除 0")
+        expect(page.get_by_label("一周日程").get_by_text("深理工数学", exact=True)).to_be_visible()
+        first = page.request.get(endpoint).json()["blocks"]
+        sync.click()
+        handoff()
+        expect(ui).to_contain_text("新增 0、修改 0、移除 0")
+        assert page.request.get(endpoint).json()["blocks"] == first
+        day, clock = "周二", "10:00-12:00"
+        sync.click()
+        handoff()
+        confirm = ui.get_by_role("button", name="确认更新此学期")
+        expect(confirm).to_be_visible()
+        assert page.request.get(endpoint).json()["blocks"] == first
+        # Another local client saves its manual record after this preview was generated.
+        assert page.request.put(api + "/api/schedule/blocks/" + manual["id"], data=manual).ok
+        confirm.click()
+        expect(ui).to_contain_text("预览后日程有变化")
+        assert page.request.get(endpoint).json()["blocks"] == first
+        confirm.click()
+        expect(ui).to_contain_text("新增 2、修改 0、移除 2")
+        blocks = page.request.get(endpoint).json()["blocks"]
+        assert [b for b in first if b["id"] == manual["id"]] == [
+            b for b in blocks if b["id"] == manual["id"]
+        ]
+        assert [b["start"] for b in blocks if b["school"] == "suat"] == [
+            "2027-03-09T10:00:00+08:00",
+            "2027-03-16T10:00:00+08:00",
+        ]
+        page.screenshot(path=tmp_path / "suat-sync.png", full_page=True)
+        page.get_by_role("button", name="负载推演", exact=True).click()
+        page.get_by_label("推演周").fill(str(MONDAY))
+        expect(page.get_by_label("每周自习余量")).to_contain_text("93")
+        page.get_by_role("button", name="情报与日程", exact=True).click()
+        grid = True
+        sync.click()
+        handoff()
+        expect(confirm).to_be_visible()
+        ui.get_by_role("button", name="取消同步").click()
+        expect(ui).to_contain_text("已取消本次同步")
+        assert page.request.get(endpoint).json()["blocks"] == blocks
+        sync.click()
+        handoff()
+        confirm.click()
+        expect(page.get_by_label("一周日程").get_by_text("线性代数", exact=True)).to_be_visible()
+        grid_blocks = page.request.get(endpoint).json()["blocks"]
+        assert [(b["start"][11:16], b["end"][11:16]) for b in grid_blocks if b["school"] == "suat"] == [
+            ("11:00", "11:45")
+        ] * 2
+    finally:
+        context.close()

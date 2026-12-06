@@ -42,6 +42,9 @@ export interface Task {
   depends_on: string[]
 }
 export interface Block {
+  school?: string | null
+  location?: string | null
+  teacher?: string | null
   id: string
   credits?: number | null
   course_id?: string | null

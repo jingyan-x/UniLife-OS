@@ -12,6 +12,7 @@ import {
 } from '../api/data'
 import type { Block, Notice, Schedule } from '../types/api'
 import { FixedBlockDialog } from '../components/FixedBlockDialog'
+import { SchoolSync } from '../components/SchoolSync'
 
 export function Agenda({
   revision,
@@ -98,6 +99,13 @@ export function Agenda({
             一键无痛重排
           </button>
         </div>
+        <SchoolSync
+          busy={busy}
+          onSaved={(term) => {
+            if (week < term.start || week >= shift(term.start, term.weeks * 7)) setWeek(term.start)
+            refresh()
+          }}
+        />
         <div className="week-nav">
           <button aria-label="上一周" onClick={() => setWeek(shift(week, -7))}>
             ‹
@@ -134,7 +142,7 @@ export function Agenda({
                     className={'block ' + (b.kind === 'preference' ? 'reserved' : b.cognitive_load)}
                     key={b.id}
                   >
-                    {b.kind === 'class' || b.kind === 'exam' ? (
+                    {!b.school && (b.kind === 'class' || b.kind === 'exam') ? (
                       <button className="text-btn" disabled={busy} onClick={() => setEditing(b)}>
                         {b.title}
                       </button>
@@ -145,6 +153,11 @@ export function Agenda({
                       {dayInterval(b.start, b.end, day)} ·{' '}
                       {b.kind === 'preference' ? '固定安排' : loadLabels[b.cognitive_load]}
                     </small>
+                    {b.school === 'suat' && (
+                      <small title={b.teacher ?? undefined}>
+                        深理工{b.location ? ' · ' + b.location : ''}
+                      </small>
+                    )}
                   </div>
                 ))}
               </li>

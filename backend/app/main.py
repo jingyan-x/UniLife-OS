@@ -16,6 +16,9 @@ from .models.contracts import (
     HealthResponse,
 )
 from .storage.local import Conflict, Store
+from .tools.suat_edu.adapter import SUATAdapter
+from .tools.suat_edu.routes import router as school_router
+from .tools.suat_edu.sync import SchoolSync
 
 
 def create_app(root=None, models=None, workflow=None, *, approval_timeout=600):
@@ -30,15 +33,19 @@ def create_app(root=None, models=None, workflow=None, *, approval_timeout=600):
         workflow or execute,
         approval_timeout=approval_timeout,
     )
+    school_sync = SchoolSync(harness.store, SUATAdapter())
 
     @asynccontextmanager
     async def lifespan(_app):
         yield
+        await school_sync.close()
         await harness.close()
 
     app = FastAPI(title="UniLife OS", version=API_VERSION, lifespan=lifespan)
     app.state.harness = harness
+    app.state.school_sync = school_sync
     app.include_router(router)
+    app.include_router(school_router)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=list(DEV_ORIGINS),

@@ -155,6 +155,10 @@ class ScheduleBlock(Contract):
     cognitive_load: Load = "medium"
     course_id: UUID | None = None
     credits: float | None = Field(default=None, ge=0, le=40)
+    school: str | None = None
+    term_start: date | None = None
+    location: str | None = None
+    teacher: str | None = None
     start: AwareDatetime
     end: AwareDatetime
 

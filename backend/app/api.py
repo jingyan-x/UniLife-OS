@@ -95,12 +95,12 @@ def notices(
 
 @router.put("/schedule/blocks/{block_id}", response_model=ScheduleBlock)
 def fixed_block(block_id: UUID, value: ScheduleBlock, request: Request):
-    if value.id != block_id or value.kind not in ("class", "exam") or value.task_id:
+    if value.id != block_id or value.kind not in ("class", "exam") or value.task_id or value.school or value.term_start:
         raise RequestError(422, "invalid_block", "这里只接收学生明确录入的课程或考试。")
     store = request.app.state.harness.store
     revision, state = store.snapshot("block")
-    if any(b["id"] == str(block_id) and b["kind"] not in ("class", "exam") for b in state["block"]):
-        raise RequestError(409, "block_conflict", "该编号属于已有的任务安排。")
+    if any(b["id"] == str(block_id) and (b["kind"] not in ("class", "exam") or b.get("school")) for b in state["block"]):
+        raise RequestError(409, "block_conflict", "该编号属于已有的任务或教务安排。")
     store.save([("block", block_id, value.model_dump(mode="json"))], expected=revision)
     return value
 

@@ -37,6 +37,17 @@ function readSuatTimetable() {
             }
         }
         const rows = [['课程名称', '星期', '节次', '周次', '地点', '教师']];
+        // Some term grids print the bell times in the period column.
+        const times = new Map();
+        for (const tr of table.rows) {
+            const label = tr.cells[0];
+            if (!label || columns.get(label) !== 0 || !visible(label) || dayColumns.has(0)) continue;
+            const match = /^第?\s*(\d{1,2})\s*节\s*[(（]?\s*(\d{1,2}:\d{2})\s*[-~至—–]\s*(\d{1,2}:\d{2})\s*[)）]?$/.exec(label.innerText.trim().normalize('NFKC'));
+            if (match) {
+                const key = Number(match[1]), clock = match[2] + '-' + match[3];
+                times.set(key, times.has(key) && times.get(key) !== clock ? null : clock);
+            }
+        }
         for (const title of table.querySelectorAll('.course-name')) {
             if (!visible(title)) continue;
             const td = title.closest('td');
@@ -58,14 +69,19 @@ function readSuatTimetable() {
                 const teacher = /(?:教师|老师)\s*:\s*([^\s]+)(?:\s|$)/.exec(rest)?.[1] || '';
                 const place = rest.replace(/(?:教师|老师)\s*:\s*[^\s]+/, '').replace(/^(?:地点|教室)\s*:\s*/, '').trim();
                 const weeks = slot[1] + (slot[2] ? `(${slot[2]})` : '');
-                rows.push([title.innerText.trim(), `周${day}`, `第${slot[3]}节`, weeks, place, teacher]);
+                const periods = slot[3].split(/[、,]/).flatMap(part => {
+                    const [a, b = a] = part.trim().split(/[-~]/).map(Number);
+                    return a >= 1 && b >= a && b <= 30 ? Array.from({length:b-a+1}, (_,i)=>a+i) : [0];
+                });
+                const clocks = periods.every(p => times.get(p)) ? periods.map(p => times.get(p)) : [`第${slot[3]}节`];
+                for (const clock of clocks) rows.push([title.innerText.trim(), `周${day}`, clock, weeks, place, teacher]);
             }
         }
         return rows.length > 1 ? rows : null;
     }
 
     function courseList(table) {
-        const wanted = /^(课程|课程名称|课程名|教学班名称|星期|星期几|上课星期|周几|时间|上课时间|上课节次|节次|开始节次|结束节次|开始时间|结束时间|开始节数|结束节数|地点|上课地点|教室|教学地点|教室名称|教师|教师姓名|任课教师|授课教师|老师|类型|课程类型|课程性质|周次|上课周次|周数|教学周|日期|上课日期)$/;
+        const wanted = /^(课程|课程名称|课程名|教学班名称|课程代码|课程编号|学分|课程学分|星期|星期几|上课星期|周几|时间|上课时间|上课节次|节次|开始节次|结束节次|开始时间|结束时间|开始节数|结束节数|地点|上课地点|教室|教学地点|教室名称|教师|教师姓名|任课教师|授课教师|老师|类型|课程类型|课程性质|周次|上课周次|周数|教学周|日期|上课日期)$/;
         const rows = Array.from(table.rows).filter(visible);
         for (const [index, row] of rows.entries()) {
             const headers = Array.from(row.cells).map(cell => lines(cell).join(''));
