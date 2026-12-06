@@ -1,0 +1,269 @@
+"""Public v1 payloads for the local REST and event-stream interfaces."""
+from datetime import date
+from typing import Annotated, Literal, Union
+from uuid import UUID
+
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, JsonValue, model_validator
+
+from ..core.config import API_VERSION
+
+
+class Contract(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True, allow_inf_nan=False)
+
+
+Text = Annotated[str, Field(min_length=1)]
+Load = Literal["low", "medium", "high"]
+Decision = Literal["confirm", "cancel"]
+
+
+class HealthResponse(Contract):
+    status: Literal["ok"] = "ok"
+    service: Literal["unilife"] = "unilife"
+    api_version: Literal["1"] = API_VERSION
+
+
+class StudentProfile(Contract):
+    id: UUID
+    grade: Text
+    college: Text
+    major: Text
+    goals: list[Text]
+    daily_energy_budget: int = Field(ge=0)
+    political_affiliation: Text | None = None
+
+
+class AssetItem(Contract):
+    id: UUID
+    file_id: UUID
+    title: Text
+    kind: Literal["certificate", "transcript", "experience", "proof", "other"]
+    fields: dict[str, str]
+    created_at: AwareDatetime
+
+
+class MicroStarter(Contract):
+    action: Text
+    minutes: int = Field(ge=1, le=15)
+
+
+class EnergyTask(Contract):
+    id: UUID
+    title: Text
+    deadline: AwareDatetime
+    estimated_minutes: int = Field(gt=0)
+    cognitive_load: Load
+    micro_starter: MicroStarter | None = None
+    depends_on: list[UUID] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def validate_steps(self):
+        if self.id in self.depends_on or len(set(self.depends_on)) != len(self.depends_on):
+            raise ValueError("dependencies must be distinct and exclude the task itself")
+        if self.estimated_minutes > 60 and self.micro_starter is None:
+            raise ValueError("tasks longer than 60 minutes require a micro starter")
+        if self.micro_starter and self.micro_starter.minutes > self.estimated_minutes:
+            raise ValueError("starter exceeds task duration")
+        return self
+
+
+class Prerequisite(Contract):
+    action: Text
+    evidence: Text
+    suggested_lead_days: int = Field(ge=1)
+
+
+class NoticeIntel(Contract):
+    id: UUID
+    title: Text
+    is_relevant: bool
+    relevance_reason: Text
+    deadline: AwareDatetime | None = None
+    prerequisites: list[Prerequisite] = Field(default_factory=list, max_length=3)
+
+    @model_validator(mode="after")
+    def check_archived_notice(self):
+        if not self.is_relevant and self.prerequisites:
+            raise ValueError("irrelevant notices cannot propose tasks")
+        return self
+
+
+class WeekMetrics(Contract):
+    weekly_free_study_hours: float = Field(ge=0, le=168)
+    high_load_days: int = Field(ge=0, le=7)
+    weekly_rest_hours: float = Field(ge=0, le=168)
+
+
+class WeekDelta(Contract):
+    weekly_free_study_hours: float = Field(ge=-168, le=168)
+    high_load_days: int = Field(ge=-7, le=7)
+    weekly_rest_hours: float = Field(ge=-168, le=168)
+
+
+class WhatIfSimulationResult(Contract):
+    week_start: date
+    baseline: WeekMetrics
+    scenario: WeekMetrics
+    delta: WeekDelta
+    assumptions: list[Text]
+    advice: Text | None = None
+
+
+class HypotheticalItem(Contract):
+    title: Text
+    weekly_contact_minutes: int = Field(ge=0, le=10080)
+    weekly_study_minutes: int = Field(ge=0, le=10080)
+    cognitive_load: Load
+    duration_weeks: int = Field(ge=1)
+    credits: float | None = Field(default=None, ge=0)
+
+
+class SimulationRequest(Contract):
+    week_start: date
+    additions: list[HypotheticalItem] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def check_week_start(self):
+        if self.week_start.weekday() != 0:
+            raise ValueError("week_start must be a Monday")
+        return self
+
+
+class UploadReceipt(Contract):
+    file_id: UUID
+    filename: Text
+    media_type: Text
+    size_bytes: int = Field(ge=0)
+
+
+class AssetPage(Contract):
+    items: list[AssetItem]
+    next_cursor: str | None
+
+
+class ScheduleBlock(Contract):
+    id: UUID
+    task_id: UUID | None = None
+    title: Text
+    kind: Literal["class", "exam", "task", "buffer"]
+    start: AwareDatetime
+    end: AwareDatetime
+
+    @model_validator(mode="after")
+    def check_interval(self):
+        if self.end <= self.start:
+            raise ValueError("end must be after start")
+        return self
+
+
+class ScheduleView(Contract):
+    tasks: list[EnergyTask]
+    blocks: list[ScheduleBlock]
+
+
+class AgentRequest(Contract):
+    request_id: UUID
+    text: Text | None = None
+    file_ids: list[UUID] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def check_input(self):
+        if not self.text and not self.file_ids:
+            raise ValueError("provide text or at least one file")
+        return self
+
+
+class ApprovalDecision(Contract):
+    run_id: UUID
+    revision: int = Field(ge=1)
+    decision: Decision
+
+
+class ApprovalReceipt(ApprovalDecision):
+    task_id: UUID
+
+
+class RunPayload(Contract):
+    run_id: UUID
+
+
+class PlanPayload(RunPayload):
+    steps: list[Text] = Field(min_length=1)
+
+
+class ToolStartPayload(RunPayload):
+    call_id: Text
+    tool: Text
+
+
+class ToolResultPayload(RunPayload):
+    call_id: Text
+    ok: bool
+    summary: Text
+
+
+class FieldChange(Contract):
+    field: Text
+    before: JsonValue
+    after: JsonValue
+
+
+class ApprovalPayload(RunPayload):
+    task_id: UUID
+    revision: int = Field(ge=1)
+    summary: Text
+    diff: list[FieldChange]
+
+
+class TokenPayload(RunPayload):
+    # Spaces and newlines between streamed pieces belong to the displayed answer.
+    model_config = ConfigDict(str_strip_whitespace=False)
+    text: str
+
+
+class DonePayload(RunPayload):
+    status: Literal["completed", "cancelled"]
+
+
+class ErrorPayload(RunPayload):
+    code: Text
+    message: Text
+
+
+class PlanEvent(Contract):
+    type: Literal["plan"]
+    payload: PlanPayload
+
+
+class ToolStartEvent(Contract):
+    type: Literal["tool_start"]
+    payload: ToolStartPayload
+
+
+class ToolResultEvent(Contract):
+    type: Literal["tool_result"]
+    payload: ToolResultPayload
+
+
+class ApprovalEvent(Contract):
+    type: Literal["hitl_required"]
+    payload: ApprovalPayload
+
+
+class TokenEvent(Contract):
+    type: Literal["token"]
+    payload: TokenPayload
+
+
+class DoneEvent(Contract):
+    type: Literal["done"]
+    payload: DonePayload
+
+
+class ErrorEvent(Contract):
+    type: Literal["error"]
+    payload: ErrorPayload
+
+
+AgentEvent = Annotated[Union[PlanEvent, ToolStartEvent, ToolResultEvent, ApprovalEvent,
+                             TokenEvent, DoneEvent, ErrorEvent], Field(discriminator="type")]

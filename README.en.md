@@ -110,6 +110,8 @@ See the [agent and algorithm design notes](docs/agent-design.en.md) for implemen
 
 ## Run it locally
 
+The new React workbench connects to a local FastAPI service. After installing its dependencies, run `bash scripts/dev.sh` to start both. See the [development setup and v1 API contract (Chinese)](docs/API_CONTRACT.md#本地验收) for instructions, including Windows. The commands below start the existing Streamlit campus assistant.
+
 We recommend Python 3.12 in a virtual environment.
 
 ```bash

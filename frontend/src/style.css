@@ -1,0 +1,16 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color: #2e2723;
+  background: #f5f2ec;
+  font-family: "Segoe UI", "Microsoft YaHei", sans-serif;
+}
+.unilife-ring {
+  width: 3.5rem;
+  height: 3.5rem;
+  border-radius: 50%;
+  background: conic-gradient(from 30deg, #d7b9a7, #d6cbb6, #aaa99a, #c89994, #d7b9a7);
+  mask: radial-gradient(farthest-side, transparent 57%, #000 59%);
+}

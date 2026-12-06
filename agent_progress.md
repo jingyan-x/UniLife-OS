@@ -1,5 +1,14 @@
 # UniLife OS 接手记录
 
+## 2026-12-06 · Monorepo Stage 1 已验收
+
+本次按新的四阶段迁移计划交付独立的 `backend/` 和 `frontend/`。新后端仅开放 `GET /api/health`。五个领域模型、REST 请求与响应以及七种 SSE 事件的约定在 [接口契约](docs/API_CONTRACT.md)。React 页面从本机 5173 端口直接请求 8000 端口。
+
+- Git Bash 实际运行 `bash scripts/dev.sh`，两个进程同时启动。Edge 验证了健康响应、指定来源的 CORS 响应头、模拟断线与重试恢复。修复 Windows 虚拟环境启动器的子进程清理后，连续两次启动、停止并检查两个端口释放成功。
+- 独立后端 6 项测试通过，TypeScript 和 Vite 生产构建通过。独立环境已验证 `pydantic-ai` 1.107.11 的 `Agent` 和 `RunContext` 可导入，无需模型密钥。
+- 旧工作台隔离回归为 140 项通过、1 项既有教务扩展测试因缺少 Playwright Chromium 跳过。
+- 当前停在 Stage 1。后续经确认后按新计划进入 Stage 2。下方的 P1 编号属于原 Streamlit Harness 路线图。
+
 ## 2026-12-06 · P1-01 完成
 
 - 通用、视觉、规划、提交检查和公告工具共 50 项，全部通过 [同一注册表](agent/schemas.py) 绑定输入 Schema、处理器、作用范围和权限元数据。对话请求和 MCP descriptor 都从这个定义投影。保留通用工具的 29 个名称、顺序、描述和原有字段契约。
@@ -15,7 +24,7 @@
 - 最终基线在 Windows / Python 3.12.14 上通过五页冒烟，pytest 收集 139 项，138 项通过，1 项跳过。跳过项使用解包的教务扩展，需要 Playwright Chromium。Edge 上的模拟教务登录、回环桥接与 Stub 模型协议测试通过。另实测 Streamlit 健康端点为 `200 ok`，三项 PWA 静态资源返回 200。
 - 优先开放项为工具注册分裂、通用写入缺统一确认、个人模式混入样例数据。实际教务账号、商业模型、Tavily、视觉接口与 PWA 离线安装留待授权环境实测。 [缺陷账本](docs/AUDIT_REPORT.md#缺陷与后续账本)
 
-## 下次从这里开始
+## 原 Streamlit Harness 路线的接手说明
 
 1. 读这份记录、`git log -5` 和 [路线图](features_roadmap.json)，先运行 `python scripts/verify_baseline.py`，区分既有跳过与新增回归。
 2. 从 `P1-02` 开始，先验收按任务、状态和附件披露工具的行为。以 [`agent/schemas.py`](agent/schemas.py) 的注册表为唯一工具来源，对照 [`ui/chat.py`](ui/chat.py) 和 [`agent/planning_tasks.py`](agent/planning_tasks.py) 的现有入口。保留明确的任务选择和已验证的确认流程。
