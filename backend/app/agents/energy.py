@@ -103,6 +103,7 @@ async def plan_energy(deps, request, overdue=False):
         expected=revision,
         remove=[("block", b.id) for b in removed],
     )
+    deps.run.record_write(f"已排入 {len(placed_ids)} 项任务。")
     return f"已安排 {len(placed_ids)} 项任务，保留原截止时间。" + (
         " 部分任务仍需调整：" + "、".join(blocked.values()) if blocked else ""
     )

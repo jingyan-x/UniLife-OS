@@ -5,7 +5,8 @@ import type { AgentRun } from '../api/useRun'
 import type { AgentInput, ChatMemory, SessionHistory, SessionSummary } from '../types/api'
 import { Inbox } from './Inbox'
 import { AssistantMarkdown } from './AssistantMarkdown'
-import { Download, RunDetails } from './RunDrawer'
+import { ChatAction } from './ChatAction'
+import { RunDetails } from './RunDrawer'
 
 function clock(value: number) {
   return String(Math.floor(value / 60)).padStart(2, '0') + ':' + String(value % 60).padStart(2, '0')
@@ -82,12 +83,14 @@ export function ChatPanel({
   refresh,
   view,
   week,
+  editProfile,
 }: {
   run: AgentRun
   revision: number
   refresh: () => void
   view: 'agenda' | 'assets' | 'simulation' | 'life' | 'campus' | 'settings'
   week?: string
+  editProfile: () => void
 }) {
   const [selected, setSelected] = useState(lastSession)
   const [creating, setCreating] = useState(false)
@@ -168,10 +171,13 @@ export function ChatPanel({
           revision={revision + sessionsRev}
           run={run}
           refresh={refresh}
+          editProfile={editProfile}
         />
       ) : (
         <p className="chat-empty">从这周的安排聊起，或告诉我一件你想记住的事。</p>
       )}
+      {(!list.length || run.view.phase === 'error') && <ChatAction result={{ kind: 'local_control', control: 'model_settings', month: null }}
+        refresh={refresh} profile={editProfile} revision={revision} />}
       <Inbox key={'compose:' + id} chat busy={run.busy || creating || !sessions.data} start={send} />
     </>
   )
@@ -182,11 +188,13 @@ function Transcript({
   revision,
   run,
   refresh,
+  editProfile,
 }: {
   id: string
   revision: number
   run: AgentRun
   refresh: () => void
+  editProfile: () => void
 }) {
   const history = useResource<SessionHistory>('/chat/sessions/' + id, revision)
   const turns = history.data?.turns ?? []
@@ -234,7 +242,7 @@ function Transcript({
                 }
               </small>
             )}
-            {t.result?.kind === 'export' && <Download result={t.result} />}
+            {t.result && <ChatAction result={t.result} refresh={refresh} profile={editProfile} revision={revision} />}
             {memories
               .filter((m) => m.request_id === t.request_id)
               .map((m) => (
@@ -247,6 +255,7 @@ function Transcript({
           <p className="utterance">{related.text}</p>
           <RunDetails run={run} showText={false} />
           {run.view.text && <AssistantMarkdown text={run.view.text} />}
+          {run.view.result && <ChatAction result={run.view.result} refresh={refresh} profile={editProfile} revision={revision} />}
           {run.view.suggestions.map((m) => (
             <MemoryCard key={m.id} item={memories.find((x) => x.id === m.id) ?? m} changed={refresh} />
           ))}

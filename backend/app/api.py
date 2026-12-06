@@ -6,6 +6,7 @@ from fastapi import APIRouter, File, Query, Request, UploadFile
 from fastapi.responses import FileResponse
 
 from .agents.harness import RequestError
+from .storage.local import Conflict
 from .agents.whatif import simulate
 from .models.contracts import (
     AssetPage,
@@ -95,10 +96,15 @@ def notices(
 
 @router.put("/schedule/blocks/{block_id}", response_model=ScheduleBlock)
 def fixed_block(block_id: UUID, value: ScheduleBlock, request: Request):
+    return save_fixed_block(request.app.state.harness.store, block_id, value)
+
+
+def save_fixed_block(store, block_id, value, expected=None):
     if value.id != block_id or value.kind not in ("class", "exam") or value.task_id or value.school or value.term_start:
         raise RequestError(422, "invalid_block", "这里只接收学生明确录入的课程或考试。")
-    store = request.app.state.harness.store
     revision, state = store.snapshot("block")
+    if expected is not None and revision != expected:
+        raise Conflict("课表已变化。")
     if any(b["id"] == str(block_id) and (b["kind"] not in ("class", "exam") or b.get("school")) for b in state["block"]):
         raise RequestError(409, "block_conflict", "该编号属于已有的任务或教务安排。")
     store.save([("block", block_id, value.model_dump(mode="json"))], expected=revision)

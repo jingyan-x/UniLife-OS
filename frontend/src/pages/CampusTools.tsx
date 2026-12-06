@@ -56,6 +56,10 @@ export function CampusTools({
     </section>
   )
 }
+export function SubmissionControl() {
+  const options = useResource<Options>('/campus/options', 0)
+  return options.data ? <Preflight options={options.data} /> : <p>{options.error || '正在读取检查模板…'}</p>
+}
 function Preflight({ options }: { options: Options }) {
   const [text, setText] = useState(''),
     [rules, setRules] = useState<Rule[]>(options.templates['单份 PDF'])

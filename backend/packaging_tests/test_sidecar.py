@@ -45,6 +45,14 @@ def model_origin():
                     + chunk({}, "stop")
                     + "data: [DONE]\n\n"
                 )
+                last = req["messages"][-1]
+                if last["role"] == "user" and "大学物理改为低负荷" in str(last["content"]):
+                    arguments = {"action": "revise_course_loads", "arguments": {
+                        "changes": [{"by": "course", "match": "大学物理", "load": "low"}]}}
+                    text = chunk({"role": "assistant", "tool_calls": [{
+                        "index": 0, "id": "call_revise", "type": "function", "function": {
+                            "name": "execute_workbench_action", "arguments": json.dumps(arguments)}}]})
+                    text += chunk({}, "tool_calls") + "data: [DONE]\n\n"
                 mime = "text/event-stream"
             else:
                 message = {"role": "assistant", "content": "建议保留周末自习。"}
@@ -324,6 +332,22 @@ def test_standalone_health_writes_restart_and_isolation(tmp_path, model_origin, 
                         "run_id": card["run_id"], "revision": card["revision"], "decision": "confirm",
                     }).raise_for_status()
             assert event["type"] == "done" and event["payload"]["status"] == "completed"
+        with api.stream("POST", "/api/agent/stream", json={
+            "request_id": str(uuid4()), "session_id": session, "text": "大学物理改为低负荷",
+            "workspace_view": "assets", "view_week": "2027-03-08",
+        }) as response:
+            response.raise_for_status()
+            for line in response.iter_lines():
+                if not line.startswith("data: "):
+                    continue
+                event = json.loads(line[6:])
+                if event["type"] == "hitl_required":
+                    card = event["payload"]
+                    assert card["diff"] == [{"field": "大学物理", "before": "高负荷", "after": "低负荷"}]
+                    api.post("/api/agent/confirm/" + card["task_id"], json={
+                        "run_id": card["run_id"], "revision": card["revision"], "decision": "confirm",
+                    }).raise_for_status()
+            assert event["payload"]["result"]["kind"] == "course_load_update"
 
     database = data / "workbench.sqlite3"
     assert database.is_file()
@@ -349,7 +373,8 @@ def test_standalone_health_writes_restart_and_isolation(tmp_path, model_origin, 
         week = restarted.get("/api/schedule?start=2027-03-08&end=2027-03-22").json()
         lessons = week["blocks"]
         assert [(b["title"], b["school"]) for b in lessons] == [("大学物理", "suat")] * 2
-        assert all(b["cognitive_load"] == "high" and week["course_load_reasons"][b["course_id"]] for b in lessons)
+        assert all(b["cognitive_load"] == "low" and week["course_load_reasons"][b["course_id"]] for b in lessons)
+        assert transcript["turns"][-1]["result"]["changes"][0]["after"] == "低负荷"
     with running(executable, cwd, tmp_path / "用户资料 B") as isolated:
         assert isolated.get("/api/profile").status_code == 404
         assert isolated.get("/api/chat/sessions").json() == []

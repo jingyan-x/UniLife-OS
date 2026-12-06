@@ -28,8 +28,8 @@ export function Inbox({
         message = '每次最多提交 8 份文件。'
         break
       }
-      if (f.size > 20 * 1024 ** 2 || !/\.(txt|pdf|docx|xlsx|png|jpe?g)$/i.test(f.name)) {
-        message = f.name + ' 未添加。请选择 20 MiB 内的文档或图片。'
+      if (f.size > 20 * 1024 ** 2 || !/\.(txt|csv|pdf|docx|xlsx|zip|webp|png|jpe?g)$/i.test(f.name)) {
+        message = f.name + ' 未添加。请选择 20 MiB 内的文档、表格、ZIP 或图片。'
         continue
       }
       if (!next.some((n) => n.name === f.name && n.size === f.size && n.lastModified === f.lastModified))
@@ -134,7 +134,7 @@ export function Inbox({
           hidden
           multiple
           aria-label={chat ? '聊天附件' : '选择文件'}
-          accept=".txt,.pdf,.docx,.xlsx,.png,.jpg,.jpeg"
+          accept=".txt,.csv,.pdf,.docx,.xlsx,.zip,.webp,.png,.jpg,.jpeg"
           onChange={(e) => {
             add(Array.from(e.target.files ?? []))
             e.target.value = ''

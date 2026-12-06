@@ -110,6 +110,8 @@ See the [agent and algorithm design notes](docs/agent-design.en.md) for implemen
 
 ## Run it locally
 
+Open chat from any view and ask to change a course’s workload and export this month’s ledger. Review the proposed change, then find the saved receipt and download in the same conversation. School sign-in and model credentials use local controls. [Chat capabilities and architecture (Chinese)](docs/chat-harness.md)
+
 Paste a campus notice into the React workbench to see which signatures or documents you need before the deadline. Review the dates and approve them to add the tasks to your schedule. Drop in a blank Word or Excel form to check field mappings, spot missing evidence, and download the completed application. When you're considering another course, move the weekly workload sliders to see how much study time your timetable leaves.
 
 The same React workspace now includes daily finance and health records, travel and tasks, submission checks, group availability, campus walking estimates, meal planning, opportunity reminders, and model settings. SUAT students can select their timetable, exams, or grades and choose **导入教务信息** to import using their usual browser. Pasting a table or importing saved HTML also works without the extension. [Browser setup and file import (Chinese)](docs/使用指南.md#深理工教务同步)

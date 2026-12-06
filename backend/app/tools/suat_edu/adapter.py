@@ -126,6 +126,7 @@ class SUATAdapter:
                     block = ScheduleBlock(
                         id=key,
                         course_id=course,
+                        course_type=row["type"] if row["type"] != "未分类" else None,
                         kind="class",
                         title=row["course"],
                         school=self.school,

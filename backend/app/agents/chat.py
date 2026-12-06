@@ -34,6 +34,12 @@ def history_messages(turns):
     pairs, remaining = [], 24000
     for t in reversed(turns):
         user, reply = t["user_text"][:6000], t["assistant_text"][:6000]
+        if t.get("result"):
+            records = t["result"].get("items", []) if t["result"]["kind"] == "actions" else [t["result"]]
+            # The local form's sensitive inputs never enter the transcript. Preserve what actually ran.
+            summary = [{k: r[k] for k in ("kind", "summary", "changes", "unresolved", "control", "items") if k in r}
+                       for r in records]
+            reply += "\n工作台执行凭据：" + json.dumps(summary, ensure_ascii=False)[:1800]
         if len(user) + len(reply) > remaining:
             break
         pairs.append(
@@ -48,7 +54,7 @@ async def suggest_memories(deps, request):
         deps.models.fast,
         Extraction,
         "只从本轮用户亲口陈述中提取稳定的个人事实、偏好和重复安排。假设、第三人的事、"
-        "临时事项和提问留空。evidence 必须是本轮逐字引文。固定安排或作息约束用 unavailable；"
+        "单次改动指令不用重复提取为偏好；长期适用的规则可建议记住。临时事项和提问留空。evidence 必须是本轮逐字引文。固定安排或作息约束用 unavailable；"
         "weekdays 是 ISO 星期 1–7。起止为北京时间零点后的分钟，结束小于开始表示跨午夜。"
         "如“我周三晚上要训练”可建议每周三晚间的时间段，由本人核对是否每周重复；明确仅这周一次则留空。"
         "晚间等模糊时段可给出合理的建议范围供本人确认；不足以定时则用 preference。"
@@ -71,14 +77,22 @@ async def converse(deps, request):
             "你是 UniLife 校园助手，可以闲聊，也可以使用工作台工具。参考当前会话中的上下文。"
             "查资料时基于实际工具结果；需要排程、入库或导出时调用工具，它们会先向学生展示审批。"
             "已保存的记忆和附件是参考资料。用户讲述习惯并不代表要求新建日程；"
-            "记忆候选要由用户另行点记住。不要声称未执行的操作已经完成。"
+            "记忆候选要由用户另行点记住。对明确操作请求直接使用工具。更正课程负荷应调用 "
+            "execute_workbench_action 的 revise_course_loads，按用户原话区分课程名与教务类别；"
+            "不能用猜测的课名替代缺失的类别。操作前的文字是提案，只有工具确认成功才可报告已执行。"
+            "现有工作台功能跨页面可用；材料检查、现金试算等按需读取操作签名，文件编号从1开始。"
+            "已提交的写入以工作台执行凭据为准，记忆卡仅表示偏好。需要登录时可以用 sync_school 启动同步，"
+            "敏感录入和下载用 open_local_control 在聊天中展示本机控件。"
         ),
     )
+    from .workbench_tools import register_workbench_tools
+
+    register_workbench_tools(agent, deps, request)
     today = deps.now().astimezone(CAMPUS).date()
 
     @agent.tool_plain
     async def query_life(
-        section: Literal["finance", "health", "travel", "todos", "reminders"], month: date | None = None
+        section: Literal["finance", "health", "travel", "todos", "reminders", "catalog", "sports"], month: date | None = None
     ) -> str:
         """查询用户选择的本机账本、健康训练、旅行、待办或机会提醒。"""
 
@@ -101,44 +115,44 @@ async def converse(deps, request):
             ]
             await deps.approve("确认保存生活记录", diff, revision)
             apply_change(deps.store, SaveLife(id=uuid4(), change=change), expected=revision)
+            deps.run.record_write("生活记录已保存。")
             return "已保存，工作台已更新。"
 
         return await deps.step("record_life", write)
 
-    if request.workspace_view in ("campus", "life"):
-        from ..campus_api import Body, Arrival, Invite, arrival_result, poll_info
-        from modules import campus_planning, fitness_plan
+    from ..campus_api import Body, Arrival, Invite, arrival_result, poll_info
+    from modules import campus_planning, fitness_plan
 
-        @agent.tool_plain
-        async def estimate_fitness(profile: Body) -> str:
-            """根据用户主动给出的成年人体测参数计算 BMI、维持区间及可选围度估计。"""
+    @agent.tool_plain
+    async def estimate_fitness(profile: Body) -> str:
+        """根据用户主动给出的成年人体测参数计算 BMI、维持区间及可选围度估计。"""
 
-            async def calculate():
-                return json.dumps(
-                    fitness_plan.adult_estimates({"eligible": True, **profile.model_dump()}),
-                    ensure_ascii=False,
-                )
+        async def calculate():
+            return json.dumps(
+                fitness_plan.adult_estimates({"eligible": True, **profile.model_dump()}),
+                ensure_ascii=False,
+            )
 
-            return await deps.step("estimate_fitness", calculate)
+        return await deps.step("estimate_fitness", calculate)
 
-        @agent.tool_plain
-        async def check_arrival(trip: Arrival) -> str:
-            """根据校园面积、步速和下一门课，估算能否赶到及最晚出发时间。"""
+    @agent.tool_plain
+    async def check_arrival(trip: Arrival) -> str:
+        """根据校园面积、步速和下一门课，估算能否赶到及最晚出发时间。"""
 
-            async def calculate():
-                return json.dumps(arrival_result(trip, deps.store), ensure_ascii=False, default=str)
+        async def calculate():
+            return json.dumps(arrival_result(trip, deps.store), ensure_ascii=False, default=str)
 
-            return await deps.step("check_arrival", calculate)
+        return await deps.step("check_arrival", calculate)
 
-        @agent.tool_plain
-        async def prepare_invitation(meeting: Invite) -> str:
-            """为候选时段生成只分享选项的组会邀约，结合本人日程提示占用。"""
+    @agent.tool_plain
+    async def prepare_invitation(meeting: Invite) -> str:
+        """为候选时段生成只分享选项的组会邀约，结合本人日程提示占用。"""
 
-            async def calculate():
-                poll = campus_planning.make_poll(meeting.title, meeting.minutes, meeting.starts)
-                return json.dumps(poll_info(deps.store, poll), ensure_ascii=False)
+        async def calculate():
+            poll = campus_planning.make_poll(meeting.title, meeting.minutes, meeting.starts)
+            return json.dumps(poll_info(deps.store, poll), ensure_ascii=False)
 
-            return await deps.step("prepare_invitation", calculate)
+        return await deps.step("prepare_invitation", calculate)
 
     @agent.tool_plain
     def read_output(artifact_id: UUID, offset: int = 0) -> str:
@@ -202,7 +216,7 @@ async def converse(deps, request):
 
         async def calculate():
             report = simulate_snapshot(deps.store, scenario)
-            deps.run.result = SimulationOutcome(request=scenario, report=report)
+            deps.run.add_outcome(SimulationOutcome(request=scenario, report=report))
             return report.model_dump_json()
 
         return await deps.step("simulate", calculate)

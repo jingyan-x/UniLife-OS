@@ -73,7 +73,7 @@ export function Workspace() {
       setCollapsed(false)
     } else if (event.type === 'tool_start') {
       const tool = event.payload.tool
-      if (['notice', 'schedule', 'reschedule_overdue_tasks', 'query_schedule', 'assess_course_load'].includes(tool))
+      if (['notice', 'schedule', 'reschedule_overdue_tasks', 'query_schedule', 'assess_course_load', 'revise_course_loads', 'save_fixed_period'].includes(tool))
         select('agenda')
       else if (tool === 'form' || tool === 'asset' || tool === 'query_assets') {
         select('assets')
@@ -85,11 +85,14 @@ export function Workspace() {
       event.type === 'tool_result' &&
       request.session_id &&
       event.payload.ok &&
-      ['asset', 'notice', 'schedule', 'reschedule_overdue_tasks', 'record_life', 'assess_course_load'].includes(
+      ['asset', 'notice', 'schedule', 'reschedule_overdue_tasks', 'record_life', 'assess_course_load',
+        'revise_course_loads', 'import_ledger', 'save_fixed_period', 'recheck_notice', 'update_profile', 'update_memory'].includes(
         event.payload.tool || '',
       )
-    )
+    ) {
+      if (event.payload.tool === 'update_profile') setProfileAttempt(n => n + 1)
       refresh()
+    }
     else if (
       request.session_id &&
       (event.type === 'error' || (event.type === 'done' && event.payload.status === 'cancelled'))
@@ -97,12 +100,10 @@ export function Workspace() {
       setRevision((n) => n + 1)
     else if (event.type === 'done' && event.payload.status === 'completed') {
       const result = event.payload.result
-      if (result?.kind === 'simulation') {
-        setSimulation(result)
-        setRevision((n) => n + 1)
-      } else {
-        refresh()
-        if (result) setForms(result)
+      refresh()
+      for (const item of result?.kind === 'actions' ? result.items : (result ? [result] : [])) {
+        if (item.kind === 'simulation') setSimulation(item)
+        if (item.kind === 'export' || item.kind === 'missing') setForms(item)
       }
     }
   })
@@ -232,6 +233,7 @@ export function Workspace() {
             <ChatPanel
               run={run}
               view={view}
+              editProfile={() => setEditing(true)}
               week={view === 'agenda' ? agendaWeek : view === 'simulation' ? simulationWeek : undefined}
               revision={revision}
               refresh={refresh}

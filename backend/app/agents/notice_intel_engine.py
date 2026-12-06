@@ -85,6 +85,7 @@ async def process_notice(deps, request):
         ],
         expected=revision,
     )
+    deps.run.record_write(f"已根据通知写入 {len(tasks)} 项安排。")
     return f"已保存 {len(tasks)} 项，前置办理日期为建议时间。"
 
 

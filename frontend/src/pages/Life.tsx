@@ -382,18 +382,7 @@ function Ledger({
       <details>
         <summary>导入或导出流水</summary>
         <a href={API_ORIGIN + '/api/life/ledger.csv?month=' + month + '-01'}>导出本月 CSV</a>
-        <ActionForm
-          button="导入 CSV"
-          submit={async (d) => {
-            await api('/life/import-ledger', { method: 'POST', body: d })
-            refresh()
-          }}
-        >
-          <label>
-            流水 CSV
-            <input type="file" accept=".csv" name="file" required />
-          </label>
-        </ActionForm>
+        <LedgerImport refresh={refresh} />
       </details>
       <h3>本月流水</h3>
       {f.recent_transactions.length === 0 ? (
@@ -451,6 +440,17 @@ function Ledger({
       )}
     </>
   )
+}
+export function LedgerImport({ refresh }: { refresh: () => void }) {
+  const [note, setNote] = useState('')
+  return <ActionForm button="导入 CSV" submit={async body => {
+    const result = await api<{ added: number; skipped: number }>('/life/import-ledger', { method: 'POST', body })
+    setNote(`已导入 ${result.added} 条，跳过 ${result.skipped} 条。`)
+    refresh()
+  }}>
+    <label>流水 CSV<input type="file" accept=".csv" name="file" required /></label>
+    {note && <p role="status">{note}</p>}
+  </ActionForm>
 }
 function HealthLog({ data, save }: LifeProps) {
   const h = data.health

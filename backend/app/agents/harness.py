@@ -17,11 +17,14 @@ from pydantic_ai.models import Model
 from ..models.contracts import (
     AgentEvent,
     AgentRequest,
+    ChatActions,
     ApprovalDecision,
     ApprovalReceipt,
     FieldChange,
     StudentProfile,
     WorkbenchResult,
+    SingleResult,
+    WriteReceipt,
 )
 from ..storage.local import Conflict, Store
 
@@ -72,6 +75,18 @@ class Run:
     finish_chat: Callable | None = None
     chunks: list[str] = field(default_factory=list)
 
+    def add_outcome(self, result: SingleResult):
+        if self.session_id is None or self.result is None:
+            self.result = result
+        elif isinstance(self.result, ChatActions):
+            self.result.items.append(result)
+        else:
+            self.result = ChatActions(items=[self.result, result])
+
+    def record_write(self, summary):
+        if self.session_id:
+            self.add_outcome(WriteReceipt(summary=summary))
+
     def emit(self, kind, **fields):
         if self.finish_chat:
             if kind == "token":
@@ -114,6 +129,7 @@ class UniLifeDeps:
     profile: StudentProfile | None = None
     initial_revision: int = 0
     transcripts: dict[UUID, str] = field(default_factory=dict)
+    school_sync: object | None = None
 
     def now(self):
         return datetime.now(timezone.utc)
@@ -197,6 +213,7 @@ class Harness:
         self.store, self.models, self.workflow = store, models, workflow
         self.approval_timeout = approval_timeout
         self.runs: dict[UUID, Run] = {}
+        self.school_sync = None
 
     def start(self, request: AgentRequest, cursor: int = 0):
         # Keep the digest of v1 inbox submissions stable as optional controls are added.
@@ -230,7 +247,7 @@ class Harness:
         return run
 
     async def _work(self, run, request):
-        deps = UniLifeDeps(self.store, self.models, run, self.approval_timeout)
+        deps = UniLifeDeps(self.store, self.models, run, self.approval_timeout, school_sync=self.school_sync)
         try:
             if request.session_id:
                 steps = ["读取本次对话与已记住的偏好", "回复或调用工作台工具"]

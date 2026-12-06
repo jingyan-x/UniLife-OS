@@ -155,6 +155,7 @@ class ScheduleBlock(Contract):
     kind: Literal["class", "exam", "task", "buffer", "preference"]
     cognitive_load: Load = "medium"
     course_id: UUID | None = None
+    course_type: Text | None = None
     credits: float | None = Field(default=None, ge=0, le=40)
     school: str | None = None
     term_start: date | None = None
@@ -272,7 +273,50 @@ class SimulationOutcome(Contract):
     report: WhatIfSimulationResult
 
 
-WorkbenchResult = Annotated[Union[ExportResult, MissingResult, SimulationOutcome], Field(discriminator="kind")]
+class CourseLoadReceipt(Contract):
+    kind: Literal["course_load_update"] = "course_load_update"
+    changes: list[FieldChange]
+    unresolved: list[str]
+
+
+LocalControl = Literal["model_settings", "profile", "school_sync", "academic_records", "submission_check",
+                       "ledger_csv", "opportunity_ics", "ledger_import"]
+
+
+class ControlOutcome(Contract):
+    kind: Literal["local_control"] = "local_control"
+    control: LocalControl
+    month: date | None = None
+
+
+class WriteReceipt(Contract):
+    kind: Literal["write_receipt"] = "write_receipt"
+    summary: Text
+
+
+class SubmissionFinding(Contract):
+    status: str
+    group: str
+    rule: str
+    detail: str
+    evidence: str
+
+
+class SubmissionReport(Contract):
+    kind: Literal["submission_report"] = "submission_report"
+    checks: list[SubmissionFinding]
+
+
+SingleResult = Annotated[Union[ExportResult, MissingResult, SimulationOutcome, CourseLoadReceipt, ControlOutcome, WriteReceipt, SubmissionReport],
+                         Field(discriminator="kind")]
+
+
+class ChatActions(Contract):
+    kind: Literal["actions"] = "actions"
+    items: list[SingleResult]
+
+
+WorkbenchResult = Annotated[Union[SingleResult, ChatActions], Field(discriminator="kind")]
 
 
 class DonePayload(RunPayload):

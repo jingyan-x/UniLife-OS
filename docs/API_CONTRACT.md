@@ -6,6 +6,8 @@ React 工作台通过这些接口获取学生资料、通知、日程、资产�
 
 ## 领域模型
 
+聊天任务的工具目录、审批、回执类型以及浏览器与本机的分工见[聊天执行架构与能力表](chat-harness.md)。
+
 | 模型 | 字段与含义 |
 | --- | --- |
 | StudentProfile | `id, grade, college, major, goals, daily_energy_budget`。可选 `political_affiliation` 由学生主动填写，用于核对通知适用条件。精力预算以加权分钟计。 |

@@ -17,6 +17,12 @@ const tools: Record<string, string> = {
   simulate: '计算负载变化',
   query_schedule: '查询日程与冲突',
   assess_course_load: '评估课程认知负荷',
+  revise_course_loads: '更正课程负荷', update_profile: '更新个人资料', save_fixed_period: '保存手工课表',
+  open_local_control: '准备本机操作卡', import_ledger: '导入账本', cash_plan: '试算现金安排',
+  fit_commitment: '核算可用时段', meeting_replies: '汇总小组回复', recheck_notice: '复查公开来源',
+  check_submission: '检查提交材料', draft_submission_rules: '起草检查规则',
+  extract_requirements: '读取材料要求', query_notices: '查询通知', campus_options: '查询校园选项',
+  sync_school: '启动教务同步', list_memories: '查看记忆', update_memory: '更新记忆',
   query_assets: '查询个人材料',
   extract_memories: '整理可记住的信息',
 }
@@ -130,7 +136,7 @@ export function RunDetails({ run, showText = true }: { run: AgentRun; showText?:
       {showText && view.text && (
         <AssistantMarkdown text={view.result?.kind === 'export' ? '申报材料已打包。' : view.text} />
       )}
-      {view.result?.kind === 'export' && <Download result={view.result} />}
+      {showText && view.result?.kind === 'export' && <Download result={view.result} />}
       {view.message && <p role="alert">{view.message}</p>}
       {view.phase === 'disconnected' && (
         <button className="secondary" onClick={run.reconnect}>

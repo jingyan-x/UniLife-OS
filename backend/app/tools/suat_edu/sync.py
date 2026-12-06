@@ -41,7 +41,17 @@ def reconcile(store, school, term, blocks, *, apply, expected=None):
     if any(b["id"] in blocks and b["id"] not in old for b in rows["block"]):
         raise Conflict("课程编号与其他来源的记录重叠。")
     added, removed = blocks.keys() - old.keys(), old.keys() - blocks.keys()
-    changed = {k for k in blocks.keys() & old.keys() if blocks[k].model_dump(mode="json") != old[k]}
+    known_types = {b["course_id"]: b["course_type"] for b in old.values() if b.get("course_type")}
+    proposed = {}
+    for key, block in blocks.items():
+        row = block.model_dump(mode="json")
+        if not row["course_type"]:
+            if row["course_id"] in known_types:
+                row["course_type"] = known_types[row["course_id"]]
+            else:
+                row.pop("course_type")
+        proposed[key] = row
+    changed = {k for k in blocks.keys() & old.keys() if proposed[k] != old[k]}
     preview = Changes(
         revision=revision,
         added=len(added),
@@ -53,7 +63,7 @@ def reconcile(store, school, term, blocks, *, apply, expected=None):
         ],
     )
     if apply:
-        records = [("block", k, blocks[k].model_dump(mode="json")) for k in added | changed]
+        records = [("block", k, proposed[k]) for k in added | changed]
         config = {"school": school, "term": term.model_dump(mode="json")}
         if config not in rows["school_config"]:
             records.append(("school_config", school, config))

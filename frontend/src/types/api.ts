@@ -48,6 +48,7 @@ export interface Block {
   id: string
   credits?: number | null
   course_id?: string | null
+  course_type?: string | null
   title: string
   kind: 'class' | 'exam' | 'task' | 'buffer' | 'preference'
   start: string
@@ -89,10 +90,17 @@ export interface Simulation {
   assumptions: string[]
   advice: string | null
 }
-export type Outcome =
+export type LocalControl = 'model_settings' | 'profile' | 'school_sync' | 'academic_records' |
+  'submission_check' | 'ledger_csv' | 'opportunity_ics' | 'ledger_import'
+export type SingleOutcome =
+  | { kind: 'submission_report'; checks: { group: string; rule: string; status: string; detail: string; evidence: string }[] }
+  | { kind: 'write_receipt'; summary: string }
+  | { kind: 'course_load_update'; changes: { field: string; before: string; after: string }[]; unresolved: string[] }
+  | { kind: 'local_control'; control: LocalControl; month: string | null }
   | { kind: 'export'; export_id: string }
   | { kind: 'missing'; items: string[] }
   | { kind: 'simulation'; request: Scenario; report: Simulation }
+export type Outcome = SingleOutcome | { kind: 'actions'; items: SingleOutcome[] }
 export type AgentInput = {
   session_id?: string
   workspace_view?: 'agenda' | 'assets' | 'simulation' | 'life' | 'campus' | 'settings'

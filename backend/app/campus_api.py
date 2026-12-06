@@ -81,8 +81,12 @@ class CashPlan(Contract):
 
 @router.post("/life/cash-plan")
 def cash_plan(value: CashPlan, request: Request):
+    return cash_result(value, request.app.state.harness.store)
+
+
+def cash_result(value, store):
     today = datetime.now(CAMPUS).date()
-    summary = life.overview(request.app.state.harness.store, today)["finance"]
+    summary = life.overview(store, today)["finance"]
     return checked(
         life.finance.month_cash_plan,
         today,
@@ -101,10 +105,13 @@ class Fit(Contract):
 
 @router.post("/campus/fit")
 def fit(value: Fit, request: Request):
+    return fit_result(value, request.app.state.harness.store)
+
+
+def fit_result(value, store):
     from .models.contracts import EnergyTask, MicroStarter
     from .tools.energy_scheduler_engine import schedule_tasks
 
-    store = request.app.state.harness.store
     now = datetime.now(CAMPUS)
     due = value.due.replace(tzinfo=CAMPUS) if value.due.tzinfo is None else value.due.astimezone(CAMPUS)
     if due <= now:
@@ -130,7 +137,10 @@ class Watch(Contract):
 
 @router.post("/life/recheck")
 def recheck(value: Watch, request: Request):
-    store = request.app.state.harness.store
+    return recheck_result(value, request.app.state.harness.store)
+
+
+def recheck_result(value, store, expected=None):
     saved = next((row for row in life.overview(store)["reminders"] if row["uid"] == value.uid), None)
     if not saved or not saved["source"]:
         raise RequestError(422, "missing_source", "请先保存带官方来源的事项。")
@@ -146,7 +156,7 @@ def recheck(value: Watch, request: Request):
         if previous != fingerprint
         else "公告原文与上次一致。"
     )
-    with life.business_data(store):
+    with life.business_data(store, expected=expected):
         if not life.opportunities.update_reminder(
             saved, checked_hash=fingerprint, checked_at=datetime.now(CAMPUS).isoformat(), check_note=note
         ):
@@ -191,8 +201,12 @@ def invite(value: Invite, request: Request):
 
 @router.post("/campus/replies")
 def replies(value: ResponseCodes, request: Request):
+    return reply_result(value, request.app.state.harness.store)
+
+
+def reply_result(value, store):
     poll = checked(planning.read_invitation, value.invitation)
-    result = poll_info(request.app.state.harness.store, poll)
+    result = poll_info(store, poll)
     if value.votes is not None:
         if not value.participant:
             raise RequestError(422, "missing_participant", "缺少本人的回填编号。")
@@ -304,17 +318,21 @@ class Requirements(Contract):
 
 @router.post("/campus/rules")
 async def draft(value: Requirements, request: Request):
+    return await draft_rules(value.text, request.app.state.harness.models.fast)
+
+
+async def draft_rules(text, model):
     agent = Agent(
-        request.app.state.harness.models.fast,
+        model,
         output_type=DraftRules,
         instructions=f"按材料要求原文提出可编辑规则。group 为 {preflight.GROUPS}，kind 为 {preflight.KINDS}。evidence 必须逐字引用。",
     )
     try:
-        rules = (await asyncio.wait_for(agent.run(value.text), 90)).output.rules
+        rules = (await asyncio.wait_for(agent.run(text), 90)).output.rules
     except Exception as exc:
         raise RequestError(502, "model_unavailable", "规则模型未连接，可手工填写规则。") from exc
     return checked(
-        preflight.parse_rules, [r.model_dump() for r in rules if r.evidence and r.evidence in value.text]
+        preflight.parse_rules, [r.model_dump() for r in rules if r.evidence and r.evidence in text]
     )
 
 

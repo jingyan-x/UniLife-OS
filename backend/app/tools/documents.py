@@ -15,6 +15,9 @@ MAX_BYTES = 20 * 1024 * 1024
 MEDIA = {
     ".pdf": "application/pdf",
     ".txt": "text/plain",
+    ".csv": "text/csv",
+    ".zip": "application/zip",
+    ".webp": "image/webp",
     ".png": "image/png",
     ".jpg": "image/jpeg",
     ".jpeg": "image/jpeg",
@@ -26,10 +29,10 @@ MEDIA = {
 def validate_upload(name, data):
     ext = Path(name).suffix.lower()
     if ext not in MEDIA:
-        raise RequestError(415, "unsupported_media", "支持 PDF、DOCX、XLSX、TXT、PNG 或 JPEG。")
+        raise RequestError(415, "unsupported_media", "支持 PDF、Office 文档、TXT、CSV、ZIP、PNG、JPEG 或 WebP。")
     if not data or len(data) > MAX_BYTES:
         raise RequestError(413, "invalid_size", "文件为空或超过 20 MiB。")
-    if ext in (".docx", ".xlsx"):
+    if ext in (".docx", ".xlsx", ".zip"):
         try:
             with ZipFile(BytesIO(data)) as archive:
                 files = archive.infolist()
@@ -37,11 +40,13 @@ def validate_upload(name, data):
                 if (
                     len(files) > 2000
                     or sum(f.file_size for f in files) > 64 * 1024**2
-                    or target not in archive.namelist()
+                    or (ext != ".zip" and target not in archive.namelist())
                 ):
                     raise ValueError
         except (BadZipFile, ValueError):
-            raise RequestError(415, "invalid_document", "Office 文件结构无效或过大。") from None
+            raise RequestError(415, "invalid_document", "文档或压缩包结构无效或过大。") from None
+    elif ext == ".webp" and not (data.startswith(b"RIFF") and data[8:12] == b"WEBP"):
+        raise RequestError(415, "invalid_document", "无法识别 WebP。")
     elif ext == ".pdf" and not data.startswith(b"%PDF-"):
         raise RequestError(415, "invalid_document", "无法识别 PDF。")
     elif ext == ".png" and not data.startswith(b"\x89PNG\r\n\x1a\n"):
@@ -69,7 +74,7 @@ async def read_text(deps, key):
 async def _read_content(deps, key):
     row, data = uploaded(deps.store, key)
     mime = row["media_type"]
-    if mime == "text/plain":
+    if mime in ("text/plain", "text/csv"):
         return data.decode("utf-8-sig")
     if mime.startswith("image/"):
         result = await deps.infer(

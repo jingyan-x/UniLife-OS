@@ -106,6 +106,15 @@ async def advise(messages, _info, *, markdown_gate):
         part = messages[-1].parts[-1]
         if isinstance(part, ToolReturnPart):
             yield "已核对工具结果。"
+        elif "英语改为中负荷" in json.loads(part.content)["message"]:
+            yield {0: DeltaToolCall(name="execute_workbench_action", json_args=json.dumps({
+                "action": "revise_course_loads", "arguments": {"changes": [
+                    {"by": "course", "match": "英语", "load": "medium"},
+                    {"by": "category", "match": "通识选修课", "load": "low"}]}}))}
+        elif "下载这个月的账本" in json.loads(part.content)["message"]:
+            yield {0: DeltaToolCall(name="open_local_control", json_args='{"control":"ledger_csv"}')}
+        elif "打开模型设置" in json.loads(part.content)["message"]:
+            yield {0: DeltaToolCall(name="open_local_control", json_args='{"control":"model_settings"}')}
         elif "评估本周课程负荷" in part.content:
             yield {0: DeltaToolCall(name="assess_course_load", json_args="{}")}
         elif "格式示例" in part.content:
@@ -422,7 +431,7 @@ def test_week_calendar_places_actual_periods_and_merges_only_matching_classes(wo
     assert len(assessed["course_load_reasons"]) == 5
     assert {b["cognitive_load"] for b in assessed["blocks"]} == {"low", "medium", "high"}
     math.first.click()
-    expect(details).to_contain_text("已确认的 AI 评估 · 需要持续抽象推理。")
+    expect(details).to_contain_text("负荷依据 · 需要持续抽象推理。")
     details.get_by_role("button", name="关闭").click()
     week.screenshot(path=tmp_path / "week-assessed.png")
     page.set_viewport_size({"width": 390, "height": 844})
@@ -444,6 +453,51 @@ def test_week_calendar_places_actual_periods_and_merges_only_matching_classes(wo
     expect(pieces.last).to_contain_text("00:00–01:00")
     pieces.last.click()
     expect(page.get_by_role("dialog", name="课程与考试").get_by_label("名称")).to_have_value("夜间观测")
+
+
+def test_chat_executes_course_corrections_and_local_actions_from_other_views(workbench):
+    page, api = workbench
+    monday = page.locator(".week-nav b").inner_text()[:10]
+    end = date.fromisoformat(monday) + timedelta(days=14)
+    csv = ("课程名称,星期,上课时间,课程性质,周次\n大学英语拓展,周一,09:00-10:00,必修,1-2\n"
+           "微短剧创作,周二,09:00-10:00,通识选修,1-2")
+    assert page.request.post(api + "/api/schools/suat/timetable/file",
+                             data={"csv": csv, "term": {"start": monday, "weeks": 2}}).ok
+    endpoint = f"{api}/api/schedule?start={monday}&end={end}"
+    for _ in range(50):
+        if len(page.request.get(endpoint).json()["blocks"]) == 4:
+            break
+        time.sleep(0.1)
+    page.reload()
+    page.get_by_role("button", name="数字资产", exact=True).click()
+    chat = page.get_by_label("连续对话", exact=True)
+
+    def send(text):
+        chat.get_by_label("聊天消息").fill(text)
+        chat.get_by_role("button", name="发送").click()
+
+    send("英语改为中负荷，所有通识选修课都是低负荷")
+    preview = chat.get_by_label("操作审批")
+    expect(preview).to_contain_text("大学英语拓展")
+    expect(preview).to_contain_text("微短剧创作")
+    assert page.request.get(endpoint).json()["course_load_reasons"] == {}
+    preview.get_by_role("button", name="确认执行").click()
+    receipt = chat.get_by_label("课表写入回执")
+    expect(receipt).to_contain_text("已写入课表 · 2 门课")
+    assert {b["title"]: b["cognitive_load"] for b in page.request.get(endpoint).json()["blocks"]} == {
+        "微短剧创作": "low", "大学英语拓展": "medium"}
+    page.reload()
+    expect(receipt).to_contain_text("大学英语拓展")
+    page.get_by_label("一周日程").get_by_role("button", name="大学英语拓展").click()
+    expect(page.get_by_role("dialog", name="大学英语拓展")).to_contain_text("你在对话中将这门课设为中负荷")
+    page.keyboard.press("Escape")
+    send("下载这个月的账本")
+    link = chat.get_by_role("link", name="下载月度账本")
+    expect(link).to_be_visible()
+    assert page.request.get(link.get_attribute("href")).headers["content-type"].startswith("text/csv")
+    send("打开模型设置")
+    chat.get_by_role("button", name="打开模型设置").click()
+    expect(chat.get_by_label("模型 API Key")).to_be_visible()
 
 
 def test_chat_remembers_recurring_time_and_restores_conversations(workbench, tmp_path):

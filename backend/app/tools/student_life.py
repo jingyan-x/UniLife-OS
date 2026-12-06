@@ -33,8 +33,13 @@ travel_overrides extra_itinerary deleted_itinerary_idxs itinerary_updates packin
 
 
 @contextmanager
-def business_data(store):
+def business_data(store, expected=None):
     with store.transaction() as db:
+        if expected is not None:
+            from ..storage.local import Conflict
+            rev = db.execute("SELECT value FROM meta WHERE key='revision'").fetchone()
+            if (rev[0] if rev else 0) != expected:
+                raise Conflict("记录已变化。")
         values = {
             key: json.loads(value)
             for key, value in db.execute("SELECT id,body FROM records WHERE kind='life'")

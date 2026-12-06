@@ -38,6 +38,7 @@ def create_app(root=None, models=None, workflow=None, *, approval_timeout=600, a
         approval_timeout=approval_timeout,
     )
     school_sync = SchoolSync(harness.store, SUATAdapter())
+    harness.school_sync = school_sync
 
     @asynccontextmanager
     async def lifespan(_app):

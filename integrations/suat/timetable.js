@@ -107,7 +107,7 @@ function readSuatTimetable(root = document) {
     }
 
     function courseList(table) {
-        const wanted = /^(课程|课程名称|课程名|教学班名称|课程代码|课程编号|学分|课程学分|星期|星期几|上课星期|周几|时间|上课时间|上课节次|节次|开始节次|结束节次|开始时间|结束时间|开始节数|结束节数|地点|上课地点|教室|教学地点|教室名称|教师|教师姓名|任课教师|授课教师|老师|类型|课程类型|课程性质|周次|上课周次|周数|教学周|日期|上课日期)$/;
+        const wanted = /^(课程|课程名称|课程名|教学班名称|课程代码|课程编号|学分|课程学分|星期|星期几|上课星期|周几|时间|上课时间|上课节次|节次|开始节次|结束节次|开始时间|结束时间|开始节数|结束节数|地点|上课地点|教室|教学地点|教室名称|教师|教师姓名|任课教师|授课教师|老师|类型|课程类型|课程性质|课程类别|周次|上课周次|周数|教学周|日期|上课日期)$/;
         const rows = Array.from(table.rows).filter(visible);
         for (const [index, row] of rows.entries()) {
             const headers = Array.from(row.cells).map(cell => lines(cell).join(''));

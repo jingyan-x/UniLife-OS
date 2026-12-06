@@ -55,6 +55,7 @@ async def ingest_assets(deps, request):
         return "没有新的资产字段需要保存。" if request.file_ids else "请先上传一份证书、成绩单或证明。"
     await deps.approve("保存提取的资产字段", changes, revision)
     deps.store.save_assets(items, revision)
+    deps.run.record_write(f"已保存 {len(items)} 份资产。")
     return f"已保存 {len(items)} 份资产。"
 
 
@@ -167,8 +168,9 @@ async def fill_form(deps, request):
         attachments.append((name, UUID(asset["file_id"])))
         changes.append(FieldChange(field="附件名称", before=receipt["filename"], after=name))
     if missing:
-        deps.run.result = MissingResult(items=list(dict.fromkeys(missing)))
-        return "尚缺：" + "、".join(deps.run.result.items)
+        result = MissingResult(items=list(dict.fromkeys(missing)))
+        deps.run.add_outcome(result)
+        return "尚缺：" + "、".join(result.items)
     if not changes:
         return "没有可确认的字段或附件映射。"
     pdf_names = [name for name, _ in attachments if name.lower().endswith(".pdf")]
@@ -188,5 +190,5 @@ async def fill_form(deps, request):
     except BaseException:
         path.unlink(missing_ok=True)
         raise
-    deps.run.result = ExportResult(export_id=key)
+    deps.run.add_outcome(ExportResult(export_id=key))
     return f"已生成申报材料：/api/exports/{key}"

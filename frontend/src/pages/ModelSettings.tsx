@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { api, explain, json } from '../api/client'
 import { useResource } from '../api/data'
 
@@ -122,6 +122,7 @@ function SettingsPanel({ initial }: { initial: ModelInfo }) {
 function SettingsEditor({ active, applied, cancel }: {
   active: ModelInfo; applied: (info: ModelInfo) => void; cancel: () => void
 }) {
+  const catalogId = useId()
   const [preset, setPreset] = useState(providerName(active)),
     [url, setUrl] = useState(active.base_url || providers.DeepSeek.url)
   const [protocol, setProtocol] = useState<Protocol>(active.protocol || 'openai'),
@@ -221,13 +222,13 @@ function SettingsEditor({ active, applied, cancel }: {
             对话模型 ID
             <input
               required
-              list="provider-models"
+              list={catalogId}
               value={strong}
               onChange={(e) => setStrong(e.target.value)}
               placeholder="选择已读取的模型，或粘贴控制台中的 ID"
             />
           </label>
-          <datalist id="provider-models">
+          <datalist id={catalogId}>
             {options.map((id) => (
               <option key={id} value={id} />
             ))}
@@ -255,7 +256,7 @@ function SettingsEditor({ active, applied, cancel }: {
             </label>
             <label>
               快速模型 ID（留空沿用对话模型）
-              <input list="provider-models" value={fast} onChange={(e) => setFast(e.target.value)} />
+              <input list={catalogId} value={fast} onChange={(e) => setFast(e.target.value)} />
             </label>
           </details>
           {error && <p role="alert">{error}</p>}

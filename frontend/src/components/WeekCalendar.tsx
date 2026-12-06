@@ -24,7 +24,8 @@ function EntryDetails({ entry, day, reason, close }: { entry: CalendarEntry; day
       <p>{day} · {kinds[block.kind]}{block.kind !== 'preference' && ' · ' + loadText(block, reason)}</p>
       {(block.location || block.teacher) && <p>{[block.location, block.teacher].filter(Boolean).join(' · ')}</p>}
       {block.school && <p className="muted">{block.school === 'suat' ? '深圳理工大学教务' : block.school}</p>}
-      {reason && <p>已确认的 AI 评估 · {reason}</p>}
+      {block.course_type && <p>课程性质 · {block.course_type}</p>}
+      {reason && <p>负荷依据 · {reason}</p>}
       {campusDate(new Date(block.start)) !== campusDate(new Date(Date.parse(block.end) - 1)) &&
         <p>{campusTime(block.start)} 至 {campusTime(block.end)}</p>}
       <ol aria-label="原始时段">

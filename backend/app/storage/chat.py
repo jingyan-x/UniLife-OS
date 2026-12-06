@@ -98,11 +98,15 @@ class ChatStore:
             db.execute("INSERT INTO chat_memories VALUES(?,?,?,?,?)", row)
             return memory_row(row)
 
-    def decide(self, key, decision):
+    def decide(self, key, decision, expected=None):
         from .local import Conflict
 
         new = {"remember": "saved", "ignore": "ignored", "undo": "undone"}[decision]
         with self.store.transaction() as db:
+            if expected is not None:
+                rev = db.execute("SELECT value FROM meta WHERE key='revision'").fetchone()
+                if (rev[0] if rev else 0) != expected:
+                    raise Conflict("记忆预览已过期。")
             row = db.execute("SELECT * FROM chat_memories WHERE id=?", (str(key),)).fetchone()
             if not row:
                 raise KeyError("memory")
