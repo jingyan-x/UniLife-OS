@@ -1,7 +1,7 @@
 from datetime import timedelta
 from uuid import UUID, uuid5
 
-from ..models.contracts import EnergyTask, ScheduleBlock, ScheduleView
+from ..models.contracts import CalendarBlock, EnergyTask, ScheduleBlock, ScheduleView
 from .energy_scheduler_engine import MINUTE, day_start
 
 
@@ -34,16 +34,27 @@ def reserved_blocks(memories, start, end):
     return blocks
 
 
+def calendar_snapshot(store, *kinds):
+    """Overlay confirmed estimates by term-scoped course ID, leaving school imports untouched."""
+    revision, rows = store.snapshot("block", "course_load", *kinds)
+    estimates = {r["course_id"]: r for r in rows["course_load"]}
+    blocks = []
+    for row in rows["block"]:
+        estimate = estimates.get(row.get("course_id")) if row.get("school") and row["kind"] == "class" else None
+        if estimate:
+            row = {**row, "cognitive_load": estimate["load"], "load_reason": estimate["reason"]}
+        blocks.append(CalendarBlock.model_validate(row))
+    return revision, rows, blocks
+
+
 def schedule_view(store, start, end):
     from ..agents.harness import RequestError
 
     if not 1 <= (end - start).days <= 366:
         raise RequestError(422, "invalid_range", "每次请选择 1 至 366 天。")
-    _, rows = store.snapshot("block", "task", "memory")
+    _, rows, blocks = calendar_snapshot(store, "task", "memory")
     a, z = day_start(start), day_start(end)
-    blocks = [
-        b for row in rows["block"] if (b := ScheduleBlock.model_validate(row)).start < z and b.end > a
-    ]
+    blocks = [b for b in blocks if b.start < z and b.end > a]
     ids = {b.task_id for b in blocks}
     tasks = [
         t
@@ -60,5 +71,6 @@ def schedule_view(store, start, end):
     return ScheduleView(
         tasks=tasks,
         blocks=sorted(blocks + reserved, key=lambda b: b.start),
+        course_load_reasons={b.course_id: b.load_reason for b in blocks if b.course_id and b.load_reason},
         conflicts=list(dict.fromkeys(conflicts)),
     )

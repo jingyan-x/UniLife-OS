@@ -73,7 +73,7 @@ export function Workspace() {
       setCollapsed(false)
     } else if (event.type === 'tool_start') {
       const tool = event.payload.tool
-      if (['notice', 'schedule', 'reschedule_overdue_tasks', 'query_schedule'].includes(tool))
+      if (['notice', 'schedule', 'reschedule_overdue_tasks', 'query_schedule', 'assess_course_load'].includes(tool))
         select('agenda')
       else if (tool === 'form' || tool === 'asset' || tool === 'query_assets') {
         select('assets')
@@ -85,7 +85,7 @@ export function Workspace() {
       event.type === 'tool_result' &&
       request.session_id &&
       event.payload.ok &&
-      ['asset', 'notice', 'schedule', 'reschedule_overdue_tasks', 'record_life'].includes(
+      ['asset', 'notice', 'schedule', 'reschedule_overdue_tasks', 'record_life', 'assess_course_load'].includes(
         event.payload.tool || '',
       )
     )
@@ -193,6 +193,7 @@ export function Workspace() {
                 refresh={refresh}
                 busy={run.busy}
                 reschedule={() => run.start({ action: 'reschedule_overdue_tasks' })}
+                assess={(week) => run.start({ action: 'assess_course_load', view_week: week })}
               />
             </div>
             {visited.includes('assets') && (

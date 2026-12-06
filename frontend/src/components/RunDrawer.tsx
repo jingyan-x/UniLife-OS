@@ -16,6 +16,7 @@ const tools: Record<string, string> = {
   form: '填表与材料检查',
   simulate: '计算负载变化',
   query_schedule: '查询日程与冲突',
+  assess_course_load: '评估课程认知负荷',
   query_assets: '查询个人材料',
   extract_memories: '整理可记住的信息',
 }

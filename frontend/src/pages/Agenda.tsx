@@ -3,7 +3,6 @@ import { api, explain, json } from '../api/client'
 import {
   campusDate,
   campusTime,
-  dayInterval,
   loadLabels,
   monday,
   shift,
@@ -11,6 +10,7 @@ import {
   useResource,
 } from '../api/data'
 import type { Block, Notice, Schedule } from '../types/api'
+import { WeekCalendar } from '../components/WeekCalendar'
 import { FixedBlockDialog } from '../components/FixedBlockDialog'
 import { SchoolSync } from '../components/SchoolSync'
 import { AcademicRecords } from '../components/AcademicRecords'
@@ -20,12 +20,14 @@ export function Agenda({
   refresh,
   busy,
   reschedule,
+  assess,
   onWeek,
 }: {
   revision: number
   refresh: () => void
   busy: boolean
   reschedule: () => void
+  assess: (week: string) => void
   onWeek: (week: string) => void
 }) {
   const [week, setWeek] = useState(monday)
@@ -127,45 +129,14 @@ export function Agenda({
             {schedule.error} <button onClick={refresh}>重试</button>
           </p>
         )}
-        <ul className="week-grid" aria-label="一周日程">
-          {Array.from({ length: 7 }, (_, i) => {
-            const day = shift(week, i)
-            const blocks = (schedule.data?.blocks || []).filter(
-              (b) =>
-                campusDate(new Date(b.start)) <= day &&
-                campusDate(new Date(Date.parse(b.end) - 1)) >= day,
-            )
-            return (
-              <li key={day} className={day === campusDate() ? 'today' : ''}>
-                <small>周{'一二三四五六日'[i]}</small>
-                <b>{day.slice(-2)}</b>
-                {blocks.map((b) => (
-                  <div
-                    className={'block ' + (b.kind === 'preference' ? 'reserved' : b.cognitive_load)}
-                    key={b.id}
-                  >
-                    {!b.school && (b.kind === 'class' || b.kind === 'exam') ? (
-                      <button className="text-btn" disabled={busy} onClick={() => setEditing(b)}>
-                        {b.title}
-                      </button>
-                    ) : (
-                      <strong>{b.title}</strong>
-                    )}
-                    <small title={campusTime(b.start) + ' 至 ' + campusTime(b.end)}>
-                      {dayInterval(b.start, b.end, day)} ·{' '}
-                      {b.kind === 'preference' ? '固定安排' : loadLabels[b.cognitive_load]}
-                    </small>
-                    {b.school === 'suat' && (
-                      <small title={b.teacher ?? undefined}>
-                        深理工{b.location ? ' · ' + b.location : ''}
-                      </small>
-                    )}
-                  </div>
-                ))}
-              </li>
-            )
-          })}
-        </ul>
+        {schedule.data?.blocks.some(b => b.kind === 'class' && b.school && b.course_id && !schedule.data?.course_load_reasons?.[b.course_id]) && (
+          <div className="assess-load">
+            <button className="secondary" disabled={busy} onClick={() => assess(week)}>评估课程负荷</button>
+            <small>待评估课程暂按中负荷排程，点此查看 AI 建议。</small>
+          </div>
+        )}
+        {!schedule.error && <WeekCalendar key={week} week={week} blocks={schedule.data?.blocks}
+          reasons={schedule.data?.course_load_reasons} busy={busy} edit={setEditing} />}
         {!!schedule.data?.conflicts.length && (
           <ul aria-label="日程冲突" className="missing">
             {schedule.data.conflicts.map((c) => (

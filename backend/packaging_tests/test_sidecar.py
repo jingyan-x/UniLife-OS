@@ -51,21 +51,21 @@ def model_origin():
                 finish = "stop"
                 for tool in req.get("tools", []):
                     fn = tool["function"]
-                    if "items" in fn["parameters"].get("properties", {}):
+                    props = fn["parameters"].get("properties", {})
+                    if "items" in props:
                         args = {
                             "items": [dict(kind="fact", title="省赛二等奖", evidence="我拿了省赛二等奖")]
                         }
-                        message = {
-                            "role": "assistant",
-                            "tool_calls": [
-                                {
-                                    "id": "call_memory",
-                                    "type": "function",
-                                    "function": {"name": fn["name"], "arguments": json.dumps(args)},
-                                }
-                            ],
-                        }
-                        finish = "tool_calls"
+                    elif "ratings" in props:
+                        args = {"ratings": [{"ref": 1, "load": "high", "reason": "物理推导需要持续注意。"}]}
+                    else:
+                        continue
+                    message = {
+                        "role": "assistant",
+                        "tool_calls": [{"id": "call_result", "type": "function",
+                                        "function": {"name": fn["name"], "arguments": json.dumps(args)}}],
+                    }
+                    finish = "tool_calls"
                 text = json.dumps(
                     dict(
                         base,
@@ -309,6 +309,21 @@ def test_standalone_health_writes_restart_and_isolation(tmp_path, model_origin, 
                 break
             time.sleep(0.1)
         assert state["state"] == "done" and state["changes"]["added"] == 2
+        with api.stream("POST", "/api/agent/stream", json={
+            "request_id": str(uuid4()), "action": "assess_course_load", "view_week": "2027-03-08",
+        }) as response:
+            response.raise_for_status()
+            for line in response.iter_lines():
+                if not line.startswith("data: "):
+                    continue
+                event = json.loads(line[6:])
+                if event["type"] == "hitl_required":
+                    card = event["payload"]
+                    assert len(card["diff"]) == 1 and "物理推导" in card["diff"][0]["after"]
+                    api.post("/api/agent/confirm/" + card["task_id"], json={
+                        "run_id": card["run_id"], "revision": card["revision"], "decision": "confirm",
+                    }).raise_for_status()
+            assert event["type"] == "done" and event["payload"]["status"] == "completed"
 
     database = data / "workbench.sqlite3"
     assert database.is_file()
@@ -331,8 +346,10 @@ def test_standalone_health_writes_restart_and_isolation(tmp_path, model_origin, 
         transcript = restarted.get("/api/chat/sessions/" + session).json()
         assert transcript["turns"][0]["assistant_text"] == "收到。"
         assert transcript["memories"][0]["status"] == "saved"
-        lessons = restarted.get("/api/schedule?start=2027-03-08&end=2027-03-22").json()["blocks"]
+        week = restarted.get("/api/schedule?start=2027-03-08&end=2027-03-22").json()
+        lessons = week["blocks"]
         assert [(b["title"], b["school"]) for b in lessons] == [("大学物理", "suat")] * 2
+        assert all(b["cognitive_load"] == "high" and week["course_load_reasons"][b["course_id"]] for b in lessons)
     with running(executable, cwd, tmp_path / "用户资料 B") as isolated:
         assert isolated.get("/api/profile").status_code == 404
         assert isolated.get("/api/chat/sessions").json() == []

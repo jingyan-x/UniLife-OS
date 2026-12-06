@@ -3,10 +3,10 @@ from datetime import timedelta
 
 from pydantic import Field, model_validator
 
-from ..models.contracts import Contract, EnergyTask, FieldChange, ScheduleBlock
+from ..models.contracts import Contract, EnergyTask, FieldChange
 from ..tools.documents import read_text
 from ..tools.energy_scheduler_engine import CAMPUS, reschedule_overdue_tasks, schedule_tasks
-from ..tools.calendar import reserved_blocks
+from ..tools.calendar import calendar_snapshot, reserved_blocks
 from .harness import RequestError
 
 
@@ -26,11 +26,10 @@ class Workload(Contract):
 
 
 async def plan_energy(deps, request, overdue=False):
-    revision, state = deps.store.snapshot("profile", "task", "block", "memory")
+    revision, state, blocks = calendar_snapshot(deps.store, "profile", "task", "memory")
     if not state["profile"]:
         raise RequestError(422, "profile_required", "请设置每日精力预算。")
     prior = [EnergyTask.model_validate(t) for t in state["task"]]
-    blocks = [ScheduleBlock.model_validate(b) for b in state["block"]]
     budget = state["profile"][0]["daily_energy_budget"]
     now = deps.now()
     start = now.astimezone(CAMPUS).date()

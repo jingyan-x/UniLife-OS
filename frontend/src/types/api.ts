@@ -55,6 +55,7 @@ export interface Block {
   cognitive_load: Load
 }
 export interface Schedule {
+  course_load_reasons?: Record<string, string>
   conflicts: string[]
   tasks: Task[]
   blocks: Block[]
@@ -99,7 +100,7 @@ export type AgentInput = {
   text?: string
   file_ids?: string[]
   simulation?: Scenario
-  action?: 'reschedule_overdue_tasks'
+  action?: 'reschedule_overdue_tasks' | 'assess_course_load'
 }
 export type AgentRequest = AgentInput & { request_id: string }
 export interface Approval {

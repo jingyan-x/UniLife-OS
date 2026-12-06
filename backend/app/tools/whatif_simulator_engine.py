@@ -4,13 +4,12 @@ from datetime import timedelta
 
 from ..models.contracts import (
     EnergyTask,
-    ScheduleBlock,
     WeekDelta,
     WeekMetrics,
     WhatIfSimulationResult,
 )
 from .energy_scheduler_engine import WEIGHT, clip_minutes, day_start, day_totals
-from .calendar import reserved_blocks
+from .calendar import calendar_snapshot, reserved_blocks
 
 
 def _spread(total, days):
@@ -76,12 +75,11 @@ def calculate(request, tasks, blocks, budget):
 
 
 def simulate_snapshot(store, request):
-    _, rows = store.snapshot("profile", "task", "block", "memory")
+    _, rows, blocks = calendar_snapshot(store, "profile", "task", "memory")
     if not rows["profile"]:
         from ..agents.harness import RequestError
 
         raise RequestError(422, "profile_required", "请先设置每日精力预算。")
-    blocks = [ScheduleBlock.model_validate(b) for b in rows["block"]]
     # Only the 14-hour study window can be displaced. Night-time is reserved in the baseline.
     windows = reserved_blocks(rows["memory"], request.week_start, request.week_start + timedelta(days=7))
     for i in range(7):
@@ -99,4 +97,8 @@ def simulate_snapshot(store, request):
     )
     if windows:
         result.assumptions.append("已记住的固定安排占用 08:00–22:00 内的可用时间，重叠部分只计一次。")
+    left = day_start(request.week_start)
+    if any(b.school and b.kind == "class" and not b.load_reason and b.end > left
+           and b.start < left + timedelta(days=7) for b in blocks):
+        result.assumptions.append("未评估的教务课程暂按导入负荷估算，可在周历评估并确认。")
     return result

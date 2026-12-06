@@ -170,9 +170,15 @@ class ScheduleBlock(Contract):
         return self
 
 
+class CalendarBlock(ScheduleBlock):
+    model_config = ConfigDict(from_attributes=True)
+    load_reason: Text | None = None
+
+
 class ScheduleView(Contract):
     tasks: list[EnergyTask]
     blocks: list[ScheduleBlock]
+    course_load_reasons: dict[UUID, str] = Field(default_factory=dict)
     conflicts: list[str] = Field(default_factory=list)
 
 
@@ -181,7 +187,7 @@ class AgentRequest(Contract):
     text: Text | None = None
     file_ids: list[UUID] = Field(default_factory=list, max_length=8)
     simulation: SimulationRequest | None = None
-    action: Literal["reschedule_overdue_tasks"] | None = None
+    action: Literal["reschedule_overdue_tasks", "assess_course_load"] | None = None
     session_id: UUID | None = None
     workspace_view: Literal["agenda", "assets", "simulation", "life", "campus", "settings"] | None = None
     view_week: date | None = None
@@ -193,7 +199,9 @@ class AgentRequest(Contract):
             raise ValueError("provide one inbox submission, a simulation, or a workbench action")
         if self.session_id and (not self.text or self.action or self.simulation or len(self.text) > 16000):
             raise ValueError("chat requires a message of 1–16000 characters")
-        if (self.workspace_view or self.view_week) and not self.session_id:
+        if self.action == "assess_course_load" and (not self.view_week or self.view_week.weekday() != 0):
+            raise ValueError("course load assessment requires the selected Monday")
+        if (self.workspace_view or (self.view_week and self.action != "assess_course_load")) and not self.session_id:
             raise ValueError("view context requires a chat session")
         return self
 

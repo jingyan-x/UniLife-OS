@@ -238,6 +238,8 @@ class Harness:
                 steps = ["读取所选周的安排", "计算新增负载", "给出取舍建议"]
             elif request.action == "reschedule_overdue_tasks":
                 steps = ["核对逾期待办和空闲时段", "按每日精力预算拟定重排方案"]
+            elif request.action == "assess_course_load":
+                steps = ["汇总本周尚未评估的教务课程", "评估认知负荷并说明依据", "等待确认后用于排程"]
             else:
                 steps = ["识别请求", "核对资料并执行对应工具"]
             run.emit("plan", steps=steps)

@@ -43,7 +43,15 @@ def reply(messages, info):
     tool = info.output_tools[0]
     props = tool.parameters_json_schema["properties"]
     data = messages[-1].parts[-1].content
-    if "items" in props:
+    if "ratings" in props:
+        parsed = json.loads(data)
+        examples = {"离散数学": ("high", "需要持续抽象推理。"), "大学英语": ("low", "以熟悉的表达练习为主。")}
+        ratings = []
+        for course in parsed["courses"]:
+            load, reason = examples.get(course["title"], ("medium", "包含新知识的理解与应用。"))
+            ratings.append({"ref": course["ref"], "load": load, "reason": reason})
+        result = {"ratings": ratings}
+    elif "items" in props:
         result = {
             "items": [
                 dict(
@@ -98,6 +106,8 @@ async def advise(messages, _info, *, markdown_gate):
         part = messages[-1].parts[-1]
         if isinstance(part, ToolReturnPart):
             yield "已核对工具结果。"
+        elif "评估本周课程负荷" in part.content:
+            yield {0: DeltaToolCall(name="assess_course_load", json_args="{}")}
         elif "格式示例" in part.content:
             yield "### 本周安排\n\n- **查账本**\n- 查看课表\n\n"
             await asyncio.to_thread(markdown_gate.wait, 15)
@@ -306,6 +316,99 @@ def test_live_simulation_and_streamed_advice_leave_schedule_intact(workbench, tm
     page.get_by_role("button", name="执行记录").click()
     expect(page.get_by_label("Agent 执行记录")).to_be_visible()
     page.screenshot(path=tmp_path / "mobile-drawer.png")
+
+
+def test_week_calendar_places_actual_periods_and_merges_only_matching_classes(workbench, tmp_path):
+    page, api = workbench
+    start = date.fromisoformat(page.locator(".week-nav b").inner_text()[:10])
+    sessions = [
+        ("离散数学", "周一", "08:30-09:10", "A201", "M1"),
+        ("离散数学", "周一", "09:15-09:55", "A201", "M1"),
+        ("离散数学", "周一", "10:00-10:40", "B102", "M1"),
+        ("离散数学", "周一", "10:45-11:25", "B102", "M2"),
+        ("离散数学", "周一", "13:30-14:10", "B102", "M2"),
+        ("大学英语", "周二", "08:30-09:10", "C302", "E1"),
+        ("研讨课", "周二", "08:45-09:15", "B102", "S1"),
+        ("晚间实验", "周三", "18:30-19:55", "A201", "L1"),
+    ]
+    csv = "课程名称,星期,上课时间,地点,课程代码,周次\n" + "\n".join(",".join(row) + ",1" for row in sessions)
+    response = page.request.post(api + "/api/schools/suat/timetable/file", data={
+        "csv": csv, "term": {"start": str(start), "weeks": 1},
+    })
+    assert response.ok
+    endpoint = f"{api}/api/schedule?start={start}&end={start + timedelta(days=7)}"
+    for _ in range(50):
+        if len(page.request.get(endpoint).json()["blocks"]) == 8:
+            break
+        time.sleep(0.1)
+    original = page.request.get(endpoint).json()["blocks"]
+    assert len(original) == 8
+    page.reload()
+    week = page.get_by_label("一周日程", exact=True)
+    math = week.get_by_role("button", name="离散数学")
+    expect(math).to_have_count(4)
+    def box(button):
+        return button.evaluate("""el => {
+            const r = el.getBoundingClientRect(), day = el.parentElement.getBoundingClientRect();
+            return {x: r.left - day.left, y: r.top - day.top, width: r.width, height: r.height};
+        }""")
+
+    first, afternoon = box(math.first), box(math.last)
+    english = box(week.get_by_role("button", name="大学英语"))
+    seminar = box(week.get_by_role("button", name="研讨课"))
+    evening = box(week.get_by_role("button", name="晚间实验"))
+    assert abs(first["y"] - english["y"]) < 1
+    assert first["height"] / english["height"] == pytest.approx(85 / 40, abs=0.04)
+    px_per_minute = (evening["y"] - first["y"]) / 600
+    assert afternoon["y"] - first["y"] == pytest.approx(300 * px_per_minute, abs=1)
+    assert english["x"] + english["width"] <= seminar["x"] + 1
+    math.first.click()
+    details = page.get_by_role("dialog", name="离散数学")
+    expect(details).to_contain_text("08:30–09:10")
+    expect(details).to_contain_text("09:15–09:55")
+    expect(details).to_contain_text("课间 5 分钟")
+    details.get_by_role("button", name="关闭").click()
+    week.screenshot(path=tmp_path / "week-desktop.png")
+    assert page.request.get(endpoint).json()["blocks"] == original
+    page.get_by_role("button", name="评估课程负荷").click()
+    preview = page.get_by_label("操作审批")
+    expect(preview).to_contain_text("这 5 门课")
+    expect(preview).to_contain_text("需要持续抽象推理")
+    preview.get_by_role("button", name="取消操作").click()
+    expect(page.get_by_text("已取消", exact=True)).to_be_visible()
+    assert page.request.get(endpoint).json()["blocks"] == original
+    page.get_by_role("button", name="打开对话").click()
+    chat = page.get_by_label("连续对话", exact=True)
+    chat.get_by_label("聊天消息").fill("评估本周课程负荷")
+    chat.get_by_role("button", name="发送").click()
+    preview.get_by_role("button", name="确认执行").click()
+    expect(page.get_by_role("button", name="评估课程负荷")).to_have_count(0)
+    assessed = page.request.get(endpoint).json()
+    assert len(assessed["course_load_reasons"]) == 5
+    assert {b["cognitive_load"] for b in assessed["blocks"]} == {"low", "medium", "high"}
+    math.first.click()
+    expect(details).to_contain_text("已确认的 AI 评估 · 需要持续抽象推理。")
+    details.get_by_role("button", name="关闭").click()
+    week.screenshot(path=tmp_path / "week-assessed.png")
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.get_by_role("button", name="关闭执行记录").click()
+    week.get_by_role("button", name="晚间实验").click()
+    expect(page.get_by_role("dialog", name="晚间实验")).to_be_visible()
+    page.keyboard.press("Escape")
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    week.screenshot(path=tmp_path / "week-mobile.png")
+
+    friday = start + timedelta(days=4)
+    overnight = dict(id=str(uuid4()), kind="class", title="夜间观测",
+                     start=f"{friday}T23:30:00+08:00", end=f"{friday + timedelta(days=1)}T01:00:00+08:00")
+    assert page.request.put(api + "/api/schedule/blocks/" + overnight["id"], data=overnight).ok
+    page.reload()
+    pieces = week.get_by_role("button", name="夜间观测")
+    expect(pieces).to_have_count(2)
+    expect(pieces.first).to_contain_text("23:30–24:00")
+    expect(pieces.last).to_contain_text("00:00–01:00")
+    pieces.last.click()
+    expect(page.get_by_role("dialog", name="课程与考试").get_by_label("名称")).to_have_value("夜间观测")
 
 
 def test_chat_remembers_recurring_time_and_restores_conversations(workbench, tmp_path):

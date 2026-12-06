@@ -1,5 +1,11 @@
 # UniLife OS 接手记录
 
+## 按实际时间排课与课程负荷评估
+
+- 周历中七天共用一条北京时间轴。课程块按分钟定位，重叠的安排并排，跨零点的安排在两天分别显示。同门教务课程的教师、教室与负荷一致，且只隔十分钟以内的小课间时，可合成一个显示块。点开能看到每个小节，课间仍按原始记录参与排程。布局参考了 [FullCalendar 的时间网格](https://fullcalendar.io/docs/timegrid-view) 和 [React Big Calendar 的时间定位](https://github.com/jquense/react-big-calendar/blob/master/src/utils/TimeSlots.js)。
+- 周历和聊天共用课程评估工具。强模型按课程给出建议和理由，审批前不写入。已确认结果存为独立的 SQLite 记录，与学期内的课程 ID 关联。调课或重新导入后仍可复用。[课程评估](backend/app/agents/course_load.py) · [周历布局](frontend/src/components/weekLayout.ts)
+- 用本地测试模型核对了审批、取消、数据变化导致的过期、模型返回错误课程、重启和下一周的复用。对同一份课表，确认后排程增加了高负荷课后的缓冲，What-if 的高负荷天数随之更新。[后端验收](backend/tests/test_course_load.py) · [浏览器验收](frontend/tests/test_workbench.py)
+
 ## 聊天排版、模型设置与生活记录
 
 - 实时回复、已保存的会话和执行记录使用同一个 Markdown 渲染器。浏览器回归在两段回复之间暂停，核对第一段已经排版，再放行第二段并刷新检查历史记录。

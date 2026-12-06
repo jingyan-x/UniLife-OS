@@ -147,7 +147,7 @@ async def converse(deps, request):
 
     @agent.tool_plain
     async def query_schedule(start: date | None = None, end: date | None = None) -> str:
-        """查看日期范围内的课表、待办、固定偏好与冲突。end 不含当天，默认工作台选中的周。"""
+        """查看课表、待办、固定偏好与冲突。end 不含当天。course_load_reasons 中没有的教务课程负荷待评估。"""
         a = start or request.view_week or today - timedelta(days=today.weekday())
 
         async def query():
@@ -181,6 +181,13 @@ async def converse(deps, request):
         return await deps.step(
             "schedule", lambda: plan_energy(deps, request.model_copy(update={"text": instruction}))
         )
+
+    @agent.tool_plain(sequential=True)
+    async def assess_course_load(week_start: date | None = None) -> str:
+        """应学生请求评估所选周尚未评估的教务课程负荷，经确认后供排程和负载推演使用。"""
+        from .course_load import assess_courses
+
+        return await deps.step("assess_course_load", lambda: assess_courses(deps, week_start or request.view_week))
 
     @agent.tool_plain(sequential=True)
     async def reschedule_overdue_tasks() -> str:
