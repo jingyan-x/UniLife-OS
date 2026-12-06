@@ -1,6 +1,6 @@
 # UniLife 本地工作台 HTTP 契约 v1
 
-React 通过 HTTP 访问本机 FastAPI。开发前端为 `http://127.0.0.1:5173`，API 为 `http://127.0.0.1:8000`。健康检查走真实跨源请求。开发服务允许端口 5173 上的 `127.0.0.1` 和 `localhost` 两个浏览器来源，监听回环地址。生产打包时另行确定桌面端来源。
+React 通过 HTTP 访问本机 FastAPI。开发前端为 `http://127.0.0.1:5173`，API 默认在 `http://127.0.0.1:8000`。`UNILIFE_PORT` 可设置为 1–65535 内的端口，开发启动器会同步设置前端连接地址；显式指定的 `VITE_API_ORIGIN` 优先。开发服务监听回环地址，允许端口 5173 上的 `127.0.0.1` 和 `localhost` 两个浏览器来源。
 
 React 工作台通过这些接口获取学生资料、通知、日程、资产和试算结果。顶部投喂栏接收文字、粘贴的图片和拖入的文件，桌面右栏和手机审批抽屉订阅同一执行流。运行中的 `/docs` 和 `/openapi.json` 可查看路由。[Pydantic 模型](../backend/app/models/contracts.py) 定义字段、枚举和约束。业务 ID 使用 UUID，日期用 ISO 8601，时刻带 UTC 偏移。校园日界线使用北京时间。
 
@@ -14,7 +14,7 @@ React 工作台通过这些接口获取学生资料、通知、日程、资产�
 | NoticeIntel | `id, title, is_relevant, relevance_reason, deadline, deadline_evidence, prerequisites`。相关通知可提出至多 3 步，每步附原文和建议提前天数。正式截止需引文中的明确日期与时刻支持。无关通知的前置步骤为空。 |
 | WhatIfSimulationResult | `week_start, baseline, scenario, delta, assumptions, advice`。前后两组指标包含每周可用自习小时、高负荷天数、每周睡眠及休息余量小时。差值为假设情景减基线。`advice` 可为空，数值由确定性工具产生。 |
 
-后端拥有 SQLite 和本地文件。上传、资产引用和下载都使用 ID。数据目录默认是项目的 `data/workbench/`，可用 `UNILIFE_DATA_DIR` 指定独立目录。`assets.json` 是按资产 ID 追加版本的 JSON 数组。SQLite 保存每个 ID 的最新字段和日志已提交的位置，读取时可丢弃未提交的尾部。原始上传、导出包和按运行隔离的长输出分别存放在 `uploads/`、`exports/`、`outputs/`。
+后端拥有 SQLite 和本地文件。上传、资产引用和下载都使用 ID。源码开发默认使用项目的 `data/workbench/`。独立可执行文件默认使用当前操作系统的用户数据目录，Windows 上是 `%LOCALAPPDATA%\UniLife OS\workbench`。两种启动方式都可用 `UNILIFE_DATA_DIR` 指定目录，相对路径以启动时的工作目录为基准。`assets.json` 是按资产 ID 追加版本的 JSON 数组。SQLite 保存每个 ID 的最新字段和日志已提交的位置。原始上传、导出包和按运行隔离的长输出分别存放在 `uploads/`、`exports/`、`outputs/`。
 
 ### 工作区边界
 
@@ -114,3 +114,25 @@ Windows 上将安装命令的解释器换为 `backend/.venv/Scripts/python.exe`�
 在仓库根目录，使用后端虚拟环境安装 `python -m pip install -e "./backend[dev,browser]"`，并执行 `npm --prefix frontend ci`。安装 Playwright Chromium（`python -m playwright install chromium`），或在 PowerShell 指定已安装的 Edge（`$env:UNILIFE_BROWSER_CHANNEL='msedge'`）。停止已有的 5173 开发服务，然后运行 `python -m pytest frontend/tests`。用例自行启动 Vite 和独立数据目录下的 FastAPI，以 Pydantic AI FunctionModel 代替外部模型，对浏览器、HTTP、文件和数据库进行端到端验收。
 
 浏览器会保存个人资料，分别取消和确认通知，刷新后接回审批，上传 Word、Excel 和证明 PDF，下载并重新打开 ZIP 中的文件，也会录入一门课程再比较新增负载。可附 `--basetemp=tmp/stage3-browser` 将各流程截图放在指定的独立测试目录。工作台用会话存储暂存未完成的请求，连接中断后从事件编号续读，刷新标签页时从同一请求重放；终止事件会清除暂存请求。
+
+### 构建和验收桌面后端
+
+在仓库根目录用后端虚拟环境构建。以下命令适用于 Windows PowerShell。
+
+```powershell
+backend/.venv/Scripts/python -m pip install -e "./backend[sidecar,dev]"
+backend/.venv/Scripts/python backend/build_sidecar.py
+backend/.venv/Scripts/python -m pytest -s backend/packaging_tests
+```
+
+将生成的 `backend/dist/unilife-backend.exe` 复制到目标 Windows 机器即可启动本地 API。选一个空闲端口和一个用于保存个人数据的目录，例如：
+
+```powershell
+$env:UNILIFE_PORT = '18765'
+$env:UNILIFE_DATA_DIR = Join-Path $env:LOCALAPPDATA 'UniLife OS\我的工作台'
+& './backend/dist/unilife-backend.exe'
+```
+
+在另一窗口运行 `Invoke-RestMethod http://127.0.0.1:18765/api/health` 检查服务。桌面宿主启动子进程时传入同一个端口和数据目录，使用回环地址访问 API。首次写入会创建目录与 SQLite 文件。独立包沿用源码的模型配置。单文件包的依赖会在启动时临时解包，用户资料保存在配置的数据目录。[PyInstaller 运行时说明](https://pyinstaller.org/en/stable/runtime-information.html)
+
+打包验收会单独复制成品，从空工作目录启动，依次核对健康响应、SQLite 资料、上传文件字节、SSE 和本地测试模型的试算结果。随后重启验证持久化，再切换新目录验证隔离。构建输出和工作文件位于 `backend/dist/`、`backend/build/`。

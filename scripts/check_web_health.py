@@ -1,5 +1,6 @@
 """Browser acceptance for Stage 1. Start scripts/dev.sh before running."""
 import argparse
+import os
 
 from playwright.sync_api import expect, sync_playwright
 
@@ -9,7 +10,9 @@ def main() -> None:
     parser.add_argument("--channel", help="Installed browser channel, e.g. msedge")
     args = parser.parse_args()
     origin = "http://127.0.0.1:5173"
-    health = "http://127.0.0.1:8000/api/health"
+    port = os.environ.get("UNILIFE_PORT", "8000")
+    api = os.environ.get("VITE_API_ORIGIN") or f"http://127.0.0.1:{port}"
+    health = api.rstrip("/") + "/api/health"
     with sync_playwright() as driver:
         browser = driver.chromium.launch(channel=args.channel)
         page = browser.new_page()

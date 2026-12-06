@@ -1,6 +1,4 @@
-import os
 from contextlib import asynccontextmanager
-from pathlib import Path
 from uuid import UUID
 
 from fastapi import FastAPI, Header, Request
@@ -10,7 +8,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 
 from .agents.harness import Harness, Models, RequestError
 from .api import router
-from .core.config import API_VERSION, DEV_ORIGINS
+from .core.config import API_VERSION, DEV_ORIGINS, data_directory
 from .models.contracts import (
     AgentRequest,
     ApprovalDecision,
@@ -26,11 +24,8 @@ def create_app(root=None, models=None, workflow=None, *, approval_timeout=600):
 
         return await run_workflow(deps, request)
 
-    directory = Path(
-        root or os.getenv("UNILIFE_DATA_DIR") or Path(__file__).resolve().parents[2] / "data" / "workbench"
-    )
     harness = Harness(
-        Store(directory),
+        Store(data_directory(root)),
         models or Models.configured(),
         workflow or execute,
         approval_timeout=approval_timeout,

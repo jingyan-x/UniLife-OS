@@ -38,12 +38,14 @@ def main() -> int:
         signal.signal(signal.SIGBREAK, stop)
     processes = []
     child_flags = subprocess.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0
+    frontend_env = os.environ.copy()
+    if "UNILIFE_PORT" in frontend_env:
+        frontend_env.setdefault("VITE_API_ORIGIN", "http://127.0.0.1:" + frontend_env["UNILIFE_PORT"])
     try:
         processes.append(subprocess.Popen(
-            [sys.executable, "-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", "8000"],
-            cwd=ROOT / "backend", creationflags=child_flags,
+            [sys.executable, str(ROOT / "backend" / "sidecar.py")], creationflags=child_flags,
         ))
-        processes.append(subprocess.Popen([node, str(vite)], cwd=frontend, creationflags=child_flags))
+        processes.append(subprocess.Popen([node, str(vite)], cwd=frontend, env=frontend_env, creationflags=child_flags))
         while True:
             for process in processes:
                 code = process.poll()

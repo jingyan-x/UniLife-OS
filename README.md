@@ -112,7 +112,9 @@ flowchart TD
 
 新版 React 工作台从一条群通知或一份文件开始。把报名通知贴进去，可以先看哪些证明要提前办，再确认加入日程。拖入空白 Word 或 Excel，可以核对字段来源、补齐缺件，下载申报包。想多选一门课时，拖动每周投入的滑块，就能看到自己的课表还剩多少自习时间。
 
-安装依赖后，运行 `bash scripts/dev.sh` 启动 React 和 FastAPI，打开工作台并填写个人资料。右侧执行记录会显示 Agent 用了哪个工具、哪一步需要你确认。模型配置、Windows 命令与浏览器验收方法见[接口契约](docs/API_CONTRACT.md)。下方命令启动已有的 Streamlit 校园助手。
+安装依赖后，运行 `bash scripts/dev.sh` 启动 React 和 FastAPI，打开工作台并填写个人资料。右侧执行记录会显示 Agent 用了哪个工具、哪一步需要你确认。后端也可以打成独立可执行文件，通过 `UNILIFE_PORT` 和 `UNILIFE_DATA_DIR` 设置监听端口和资料位置。[配置、打包与验收](docs/API_CONTRACT.md)
+
+想和 AI 连续聊几句，可以用下方命令启动 Streamlit 校园助手，打开「AI 对话」页。新版 React 的投喂栏目前用于提交任务。
 
 建议用 Python 3.12，装在虚拟环境里。
 
