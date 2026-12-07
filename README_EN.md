@@ -13,10 +13,14 @@
 <p align="center"><a href="docs/assets/hero-workbench.png"><img src="docs/assets/hero-workbench.png" width="900" alt="UniLife workbench with a course workload scenario and a saved training preference in chat"></a></p>
 <p align="center">Chat about your week, or ask the assistant to check a class, reschedule work or fill a form. Execution receipts stay in the conversation.</p>
 
+<p align="center"><a href="https://github.com/jingyan-x/UniLife-OS/releases/download/v0.1.0/unilife-os-promo.mp4"><strong>Watch the full 76-second demo with sound (MP4)</strong></a></p>
+
 <details>
-<summary>Watch a 12-second demo · From chat to calendar</summary>
+<summary>Watch the 12-second GIF · From chat to calendar</summary>
 <p align="center"><img src="docs/assets/demo.gif" width="960" alt="Confirm a weekly training preference in chat and see Wednesday evening reserved in the calendar"></p>
 </details>
+
+<sub>Full video music: “Carefree” by Kevin MacLeod (edited excerpt with fades and added sound effects). <a href="https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1400037">Track</a> · <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a></sub>
 
 ## One notice, three workflows
 

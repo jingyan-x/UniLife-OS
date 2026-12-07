@@ -13,10 +13,14 @@
 <p align="center"><a href="docs/assets/hero-workbench.png"><img src="docs/assets/hero-workbench.png" width="900" alt="UniLife 校园工作台，主区试算新增课程，右侧对话保留训练偏好"></a></p>
 <p align="center">平时可以随手聊，需要办事时，助手能查课表、改日程、填文件，并把执行回执留在原会话。</p>
 
+<p align="center"><a href="https://github.com/jingyan-x/UniLife-OS/releases/download/v0.1.0/unilife-os-promo.mp4"><strong>观看 76 秒有声完整版（MP4）</strong></a></p>
+
 <details>
-<summary>看 12 秒演示 · 从聊天到日程</summary>
+<summary>看 12 秒 GIF · 从聊天到日程</summary>
 <p align="center"><img src="docs/assets/demo.gif" width="960" alt="在聊天中确认每周训练偏好，周三晚的日程随即预留时间"></p>
 </details>
+
+<sub>完整版配乐为 Kevin MacLeod 的《Carefree》（剪辑版，含淡入淡出及新增音效）。<a href="https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1400037">曲目</a> · <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a></sub>
 
 ## 一条通知，三种做法
 
