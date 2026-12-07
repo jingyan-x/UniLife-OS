@@ -13,6 +13,11 @@
 <p align="center"><a href="docs/assets/hero-workbench.png"><img src="docs/assets/hero-workbench.png" width="900" alt="UniLife workbench with a course workload scenario and a saved training preference in chat"></a></p>
 <p align="center">Chat about your week, or ask the assistant to check a class, reschedule work or fill a form. Execution receipts stay in the conversation.</p>
 
+<details>
+<summary>Watch a 12-second demo · From chat to calendar</summary>
+<p align="center"><img src="docs/assets/demo.gif" width="960" alt="Confirm a weekly training preference in chat and see Wednesday evening reserved in the calendar"></p>
+</details>
+
 ## One notice, three workflows
 
 The deadline is in a group chat, your timetable is in the university portal, and the evidence is in a folder. The easy thing to miss is the stamp you need before submitting.

@@ -13,6 +13,11 @@
 <p align="center"><a href="docs/assets/hero-workbench.png"><img src="docs/assets/hero-workbench.png" width="900" alt="UniLife 校园工作台，主区试算新增课程，右侧对话保留训练偏好"></a></p>
 <p align="center">平时可以随手聊，需要办事时，助手能查课表、改日程、填文件，并把执行回执留在原会话。</p>
 
+<details>
+<summary>看 12 秒演示 · 从聊天到日程</summary>
+<p align="center"><img src="docs/assets/demo.gif" width="960" alt="在聊天中确认每周训练偏好，周三晚的日程随即预留时间"></p>
+</details>
+
 ## 一条通知，三种做法
 
 报名截止写在群里，课表在教务，证明在文件夹，最容易漏的是提交前还要去学院盖章。
