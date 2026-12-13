@@ -1,0 +1,582 @@
+<!doctype html>
+<html lang="zh-CN" data-tone="ink">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>UniLife OS · Agent Harness 答辩投影</title>
+  <link rel="stylesheet" href="deck.css">
+  <script src="deck.js" defer></script>
+</head>
+<body>
+  <header class="mast">
+    <a class="brand" href="#film"><i aria-hidden="true"></i> UniLife OS</a>
+    <nav aria-label="答辩章节">
+      <a href="#film">视频</a>
+      <a href="#live">现场</a>
+      <a href="#architecture">总框架</a>
+      <a href="#orchestration">编排</a>
+      <a href="#tools">工具</a>
+      <a href="#context">上下文</a>
+      <a href="#memory">记忆</a>
+      <a href="#hitl">审批</a>
+      <a href="#grounding">底座</a>
+      <a href="#closing">验证</a>
+    </nav>
+    <button type="button" id="fullscreen" title="切换全屏（F）">全屏</button>
+  </header>
+
+  <main id="deck">
+    <!-- 01 · 封面与视频 -->
+    <section id="film" class="slide ink active" aria-labelledby="film-title">
+      <div class="film-layout">
+        <div class="film-copy">
+          <p class="flag">校园生活 Agent 系统 · Agent = Model + Harness</p>
+          <h1 id="film-title">UniLife OS</h1>
+          <p class="lead">群通知拆出前置盖章，聊一句记住固定训练——真正替学生动手、且每一步等你点头的校园助手。</p>
+          <div class="hero-tags">
+            <span class="pill sage">混合编排 Harness</span>
+            <span class="pill sage">渐进工具与上下文工程</span>
+            <span class="pill wine">乐观锁人工审批</span>
+          </div>
+          <div class="film-actions">
+            <a class="button primary" href="#live">进入现场演示 <span aria-hidden="true">↗</span></a>
+            <a class="quiet-link" href="https://github.com/jingyan-x/UniLife-OS/releases/download/v0.1.0/unilife-os-promo.mp4" target="_blank" rel="noopener">视频备用下载 ↗</a>
+          </div>
+        </div>
+        <div class="film-display">
+          <video id="promo" controls playsinline preload="metadata" poster="../assets/hero-workbench.png" aria-label="UniLife OS 76 秒产品演示">
+            <source src="../../promo-video/out/unilife-os-promo.mp4?v=59bd3ea390" type="video/mp4">
+          </video>
+          <div class="caption-line"><span>76 秒完整演示 · 含配音</span><span id="video-status" aria-live="polite">点击播放</span></div>
+        </div>
+      </div>
+      <aside class="speaker" hidden>开场直接切入痛点：「报名通知说 23 号截止，但材料得先找学院盖章；课表在教务，证明在文件夹，聊天里约好的训练转头就忘。我们做了 UniLife OS——先请各位看一段 76 秒的真实演示，看看这套 Agent Harness 怎么把一句话变成可核验的真实日程。」播完点「进入现场演示」。</aside>
+    </section>
+
+    <!-- 02 · 现场演示 -->
+    <section id="live" class="slide paper" aria-labelledby="live-title" hidden>
+      <div class="heading">
+        <p class="flag">现场演示 · 四个高频校园麻烦</p>
+        <h2 id="live-title">先看它实际替学生办成了什么。</h2>
+      </div>
+      <div class="live-layout">
+        <div class="live-list">
+          <div class="tab-row" role="tablist" aria-label="选择演示场景">
+            <button type="button" role="tab" id="tab-notice" aria-selected="true" aria-controls="demo-notice" data-demo="notice">拆通知</button>
+            <button type="button" role="tab" id="tab-memory" aria-selected="false" aria-controls="demo-memory" data-demo="memory">记习惯</button>
+            <button type="button" role="tab" id="tab-assets" aria-selected="false" aria-controls="demo-assets" data-demo="assets">填材料</button>
+            <button type="button" role="tab" id="tab-simulate" aria-selected="false" aria-controls="demo-simulate" data-demo="simulate">算负荷</button>
+          </div>
+          <div class="demo-task" id="demo-notice" data-demo-copy="notice" role="tabpanel" aria-labelledby="tab-notice">
+            <h3>一条群通知，自动拆出前置盖章</h3>
+            <p>标出原文依据，区分「正式截止」与「建议提前盖章」；本人核对后，两条待办按依赖关系一起入库。</p>
+            <blockquote class="quote" id="notice-prompt">工学院创新基金报名须经学院盖章，正式截止时间为 2026 年 12 月 23 日 16:00。请给我看前置事项和截止日期。</blockquote>
+            <button type="button" class="button small" data-copy="notice-prompt">复制演示通知</button>
+          </div>
+          <div class="demo-task" id="demo-memory" data-demo-copy="memory" role="tabpanel" aria-labelledby="tab-memory" hidden>
+            <h3>随口说一句，周三晚自动留空</h3>
+            <p>聊到固定训练，助手提出带原文的记忆卡；点「记住」后立刻在周历占位，之后排任务都会绕开它。</p>
+            <blockquote class="quote" id="training-prompt">我每周三晚上 18:00 到 21:00 都要训练。</blockquote>
+            <button type="button" class="button small" data-copy="training-prompt">复制演示指令</button>
+          </div>
+          <div class="demo-task" id="demo-assets" data-demo-copy="assets" role="tabpanel" aria-labelledby="tab-assets" hidden>
+            <h3>用自己的证明填表，每一格都有出处</h3>
+            <p>自动把入库的志愿证明与 Word/Excel 模板逐格匹配，标出缺件与来源，核对后一键打包申报 ZIP。</p>
+          </div>
+          <div class="demo-task" id="demo-simulate" data-demo-copy="simulate" role="tabpanel" aria-labelledby="tab-simulate" hidden>
+            <h3>多选一门课，这周会不会直接过载？</h3>
+            <p>在不改动原课表的前提下推演一周负荷：自习余量少 5 小时，高负荷天数从 0 天飙到 4 天。</p>
+          </div>
+          <div class="live-actions">
+            <a class="button primary" href="http://127.0.0.1:5173/" target="_blank" rel="noopener">打开本地工作台 ↗</a>
+            <span id="copy-status" role="status"></span>
+          </div>
+        </div>
+        <figure class="demo-figure">
+          <a id="demo-enlarge" href="../assets/notice-hitl.png" target="_blank" rel="noopener" aria-label="放大当前演示截图">
+            <img id="demo-image" src="../assets/notice-hitl.png" alt="通知依据、建议日期与审批">
+          </a>
+          <figcaption id="demo-caption">真实工作台 · 盖章依据、正式截止与写入前预览</figcaption>
+        </figure>
+      </div>
+      <aside class="speaker" hidden>现场重点跑完「拆通知」和「记习惯」两条链路：先点一次「取消」，向评委证明没点头前数据库纹丝不动；再点「确认」，切周历看真实落盘结果。另外两个场景用截图快速带过，随后用 Alt+Tab 切回第 3 页讲底层 Harness 系统。</aside>
+    </section>
+
+    <!-- 03 · 系统总框架图 -->
+    <section id="architecture" class="slide ink architecture-slide" aria-labelledby="overview-title" hidden>
+      <div class="arch-head">
+        <div>
+          <p class="flag">系统总架构 · Agent = Model + Harness</p>
+          <h2 id="overview-title">模型负责想和说，Harness 负责把事稳稳办成。</h2>
+        </div>
+      </div>
+      <figure class="overview-figure">
+        <a href="architecture.svg" target="_blank" rel="noopener" aria-label="放大 UniLife OS 总框架图">
+          <img src="architecture.svg" width="1700" height="780" alt="UniLife OS Agent Harness 总框架图：React 工作台连接 FastAPI 与 Harness，上下文工程和双模型支撑混合编排核心，工具层区分查询与本人审批写入，数据落在本地 SQLite。">
+        </a>
+        <figcaption>
+          <span>读图顺序：上层工作台 → Harness 任务单 → 中层编排 + 上下文 + 双模型 → 底层渐进工具与右侧审批刹车</span>
+          <span class="source-line" style="padding-top:0">
+            <a class="source-link" href="architecture.svg" target="_blank" rel="noopener">新标签放大矢量图 ↗</a>
+            <a class="source-link" href="study.html#overview">自学页逐层拆解 ↗</a>
+          </span>
+        </figcaption>
+      </figure>
+      <aside class="speaker" hidden>这页用 20 秒建立全局观：一个能真实落地的 Agent 不是“套壳调 API”，而是 Model + Harness。左边是上下文工程，决定喂给模型什么；中间是混合编排核心，决定什么时候放权给模型、什么时候锁死给代码；右边是快强双模型；底下一半是渐进式工具和本机存储，最右下角酒红色这块是安全刹车点——所有改数据的事都得先停在这里等人点头。</aside>
+    </section>
+
+    <!-- 04 · 创新一：混合编排与调用边界 -->
+    <section id="orchestration" class="slide paper" aria-labelledby="orch-title" hidden>
+      <div class="heading">
+        <p class="flag">系统创新 01 · 混合编排与执行边界</p>
+        <h2 id="orch-title">什么时候放权给 AI 自主循环，什么时候锁死给代码？</h2>
+      </div>
+      <div class="route-strip" aria-label="三条执行路径">
+        <div class="route-card accent">
+          <span class="pill wine">动态放权 · 强模型</span>
+          <strong>连续对话 → 多轮工具循环</strong>
+          <span>由模型按工具反馈动态决定下一步；硬熔断：最多 10 轮请求、12 次调工具、90 秒超时。</span>
+        </div>
+        <div class="route-card">
+          <span class="pill sage">类型化分流 · 快模型</span>
+          <strong>丢通知 / 传文件 → 结构化路由</strong>
+          <span>先用快模型输出固定枚举路由，再交由确定性管道处理，不让模型自由发挥跑偏。</span>
+        </div>
+        <div class="route-card">
+          <span class="pill">确定性直达 · 零绕路</span>
+          <strong>点专项按钮 → 直达业务引擎</strong>
+          <span>负载推演、重排逾期、课程负荷评估跳过泛化路由，直接跑对应代码管道。</span>
+        </div>
+      </div>
+
+      <div class="loop-layout">
+        <div>
+          <blockquote class="quote">用一个最日常的例子看懂多轮循环：「帮我记一笔奶茶 18 元，再看看本月预算还剩多少。」</blockquote>
+          <ol class="action-rail" aria-label="多轮工具循环四步">
+            <li><button type="button" data-loop="0"><span>1</span> 识别先后依赖：必须先写再查</button></li>
+            <li><button type="button" data-loop="1"><span>2</span> 调记账工具：先发确认卡，数据未动</button></li>
+            <li><button type="button" data-loop="2"><span>3</span> 本人点头确认：写入账本并留凭据</button></li>
+            <li><button type="button" data-loop="3"><span>4</span> 拿真实反馈继续：再查最新余额</button></li>
+          </ol>
+        </div>
+        <div class="card-panel" aria-live="polite">
+          <span class="pill wine" id="loop-kind">步骤 1 · 模型拆解意图</span>
+          <h3 id="loop-head">先记账，再查账</h3>
+          <p id="loop-copy">普通问答会直接瞎算；Agent Harness 让第二步等待第一步真正落盘后，再去查真实账本。</p>
+          <div class="code-chip" id="loop-code">输入 → 记账意图 + 查询意图（存在因果先后）</div>
+          <div class="balance">
+            <div class="balance-meta">
+              <span>本地账本 · 本月剩余预算</span>
+              <span class="pill" id="loop-badge">尚未写入</span>
+            </div>
+            <strong class="big-num" id="loop-balance">¥350</strong>
+          </div>
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+            <button class="button primary small" type="button" id="loop-next">执行下一步 →</button>
+            <a class="source-link" href="study.html#orchestration">查看路由与循环源码拆解 ↗</a>
+          </div>
+        </div>
+      </div>
+      <aside class="speaker" hidden>很多 Agent 项目容易走两个极端：要么全靠大模型自由发挥（慢且不可控），要么写死成僵化脚本。我们的 Harness 做了三轨混合编排：日常对话放权给强模型做多轮工具循环，但套了 10 轮/12 次/90 秒硬熔断；丢文件先用快模型分流；点按钮直接走代码。下面点 4 下奶茶例子：注意第 2 步弹出审批卡时余额还是 350，只有本人确认落盘变成 332 后，模型收到成功反馈才发起查账——这就是环境反馈驱动的真正 Agent 循环。</aside>
+    </section>
+
+    <!-- 05 · 创新二：渐进式工具披露与安全沙箱 -->
+    <section id="tools" class="slide paper" aria-labelledby="tools-title" hidden>
+      <div class="heading">
+        <p class="flag">系统创新 02 · 渐进式工具披露与安全隔离</p>
+        <h2 id="tools-title">能力越做越多，怎么不把模型上下文撑爆？</h2>
+        <p class="subhead">借鉴 Anthropic Tool Search 思路：按使用频率分层暴露工具，敏感操作彻底隔离在本机控件，模型碰不到密码和密钥。</p>
+      </div>
+      <div class="tools-grid">
+        <div class="tier-stack">
+          <div class="tier-card">
+            <div class="tier-num">16</div>
+            <div class="tier-body">
+              <strong>高频能力直接摆在手边（常驻工具）</strong>
+              <p>查课表、记账、精力排程、负载推演、通知解析等，模型首轮就能直接调用。</p>
+            </div>
+          </div>
+          <div class="tier-card">
+            <div class="tier-num">+2</div>
+            <div class="tier-body">
+              <strong>带附件时才动态挂载（条件注册）</strong>
+              <p><code>save_assets</code> 与 <code>fill_application</code> 仅在用户上传文件时注入，平时零 token 占用。</p>
+            </div>
+          </div>
+          <div class="tier-card">
+            <div class="tier-num">18</div>
+            <div class="tier-body">
+              <strong>低频功能收进工具箱，按需查说明书（延迟披露）</strong>
+              <p>不在系统提示词里堆 18 份大 Schema；需要时先调 <code>describe_workbench_action</code> 查参数，再经白名单派发。</p>
+            </div>
+          </div>
+          <div class="tier-card shield">
+            <div class="tier-num">隔离</div>
+            <div class="tier-body">
+              <strong>敏感控件沙箱（open_local_control）</strong>
+              <p>填 API Key、登教务系统、导出敏感文件由工具在聊天里弹出本机控件，凭据永远不进 LLM 上下文。</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="card-panel">
+          <div class="tab-row" aria-label="切换多工具协作实测">
+            <button type="button" data-relay="0" aria-pressed="true">同轮三工具并发</button>
+            <button type="button" data-relay="1" aria-pressed="false">单次对话五步串行</button>
+          </div>
+          <h3 id="relay-title">查课表、查材料，再试算每周加 2 小时备赛</h3>
+          <ol class="relay-list" id="relay-list"></ol>
+          <p id="relay-note">自动化回归验证三个工具同轮协同执行：自习余量精确减少 2 小时，原日程纹丝未动。</p>
+          <div class="source-line">
+            <a class="source-link" href="study.html#tools">完整 16+2+18 工具清单与源码 ↗</a>
+          </div>
+        </div>
+      </div>
+      <aside class="speaker" hidden>评委常问：你们工具这么多，全塞给大模型不会变傻、费 token 吗？我们分了三层：16 个高频直接给，2 个附件工具只有传了文件才动态注册，另外 18 个低频工作台能力收在白名单目录里，用两个通用入口按需查 Schema 再执行——这就是最新的 Progressive Tool Disclosure。更关键的是第四层安全沙箱：登录教务、填 API Key 全部通过本机控件完成，敏感信息压根不经过大模型。</aside>
+    </section>
+
+    <!-- 06 · 创新三：前沿上下文工程 -->
+    <section id="context" class="slide paper" aria-labelledby="context-title" hidden>
+      <div class="heading">
+        <p class="flag">系统创新 03 · 上下文工程（Context Engineering）</p>
+        <h2 id="context-title">模型怎么知道「这周」是哪一周，又不会被长文档撑晕？</h2>
+      </div>
+      <div class="context-layout">
+        <div class="context-parts" aria-label="选择上下文工程机制">
+          <button type="button" data-context="0">
+            <span>01 · KV-Cache 友好</span>
+            <strong>静动分离：稳定指令 vs 本轮视图</strong>
+          </button>
+          <button type="button" data-context="1">
+            <span>02 · 防忘事 / 防幻觉</span>
+            <strong>24k 整轮裁剪 + 机器执行凭据</strong>
+          </button>
+          <button type="button" data-context="2">
+            <span>03 · Context Offloading</span>
+            <strong>长输出外置落盘，按需分段翻阅</strong>
+          </button>
+          <button type="button" data-context="3">
+            <span>04 · 防提示词注入</span>
+            <strong>指令与不可信数据严格划界</strong>
+          </button>
+        </div>
+
+        <div class="card-panel" aria-live="polite">
+          <span class="pill sage" id="context-tag">KV-Cache 友好设计</span>
+          <h3 id="context-head">固定指令做稳定前缀，当前页面与所选周随本轮注入</h3>
+          <div class="compare-strip">
+            <div class="compare-box">
+              <small id="context-bad-label">常见粗暴做法</small>
+              <strong id="context-bad-val">把日期和动态状态拼进 System Prompt</strong>
+            </div>
+            <div class="compare-box good">
+              <small id="context-good-label">UniLife Harness 做法</small>
+              <strong id="context-good-val">前缀保持稳定，动态视图放本轮输入</strong>
+            </div>
+          </div>
+          <pre class="code-block"><code id="context-code"></code></pre>
+          <p id="context-reason"></p>
+          <div class="source-line">
+            <a class="source-link" href="https://www.anthropic.com/research/effective-context-engineering-for-ai-agents" target="_blank" rel="noopener">Anthropic 上下文工程实践对照 ↗</a>
+            <a class="source-link" href="study.html#context">查看完整拼装与裁剪细节 ↗</a>
+          </div>
+        </div>
+      </div>
+      <aside class="speaker" hidden>做 Agent Harness，一半功力都在上下文工程。这里四块点击切换：第一，静动分离——固定规则不变以利于前缀缓存，把当前页面和选中的周塞进本轮输入，所以用户问“这周还有空吗”天然知道是哪一周；第二，历史按完整轮次压进 24,000 字符，最关键的是拼回机器生成的真实写入凭据，防止模型靠嘴编造“我帮你改好了”；第三，长输出外置落盘——超过 2,000 字自动存成本地文件，只喂 600 字预览和 ID，真要看细节再分段读 1,600 字；第四，通知和附件标为纯数据，不能反向发号施令。</aside>
+    </section>
+
+    <!-- 07 · 创新四：同意制结构化长期记忆 -->
+    <section id="memory" class="slide paper" aria-labelledby="memory-title" hidden>
+      <div class="heading">
+        <p class="flag">系统创新 04 · 同意制结构化长期记忆</p>
+        <h2 id="memory-title">不偷偷背书，也不只存一段模糊文本。</h2>
+        <p class="subhead">聊天结束后异步提炼偏好，先过「原文逐字校验」，经你点「记住」才变成排程代码能直接计算的硬约束。</p>
+      </div>
+
+      <div class="memory-steps">
+        <div class="step-card">
+          <b>STEP 01</b>
+          <strong>快模型异步提炼</strong>
+          <p>不影响主对话响应速度；失败也不丢本轮聊天。</p>
+        </div>
+        <div class="step-card">
+          <b>STEP 02</b>
+          <strong>逐字原文硬校验</strong>
+          <p><code>evidence not in text</code> 直接丢弃，杜绝 AI 脑补假习惯。</p>
+        </div>
+        <div class="step-card">
+          <b>STEP 03</b>
+          <strong>弹出记忆卡等你确认</strong>
+          <p>点「记住」才生效，随时可回原对话一键撤销。</p>
+        </div>
+        <div class="step-card">
+          <b>STEP 04</b>
+          <strong>转成可计算时间约束</strong>
+          <p>不是丢给 LLM 碰运气，而是直接展开进周历与排程算法。</p>
+        </div>
+      </div>
+
+      <div class="memory-showcase">
+        <div class="card-panel">
+          <span class="pill sage">从自然语言 → 确定性约束</span>
+          <blockquote class="quote">「我每周三晚上 18:00 到 21:00 都要训练。」</blockquote>
+          <pre class="code-block"><code data-python># 1. 原文逐字校验，防编造记忆
+if item.evidence not in request.text:
+    continue
+
+# 2. 确认后落盘为排程引擎可读的结构化时段
+{"kind": "unavailable", "weekdays": [3],
+ "start_minute": 1080, "end_minute": 1260}</code></pre>
+          <p>当前会话附带最近已确认的偏好（最多 64 项）；一旦撤销，周历占位与后续排程立即解除。</p>
+        </div>
+        <figure class="demo-figure">
+          <a href="../assets/chat-memory-sync.png" target="_blank" rel="noopener">
+            <img src="../assets/chat-memory-sync.png" alt="聊天提出周三训练记忆卡，点记住后周历自动占位">
+          </a>
+          <figcaption>右：带原文依据的记忆卡 · 左：点「记住」后立刻同步到周三 18:00–21:00 周历占位</figcaption>
+        </figure>
+      </div>
+      <aside class="speaker" hidden>很多 AI 产品的“记忆”是个黑盒：你不知道它偷偷记了啥，也没法保证排日程时它真记得。我们做了“同意制 + 结构化”记忆：快模型提炼完，程序先硬校验引文是不是你原话，再弹卡片给你点记住；一旦确认，它存的是星期 3、1080 到 1260 分钟，直接喂给排程算法，不是靠提示词祈祷模型别忘。改计划了，随时一键撤销。</aside>
+    </section>
+
+    <!-- 08 · 创新五：HITL 审批状态机 -->
+    <section id="hitl" class="slide paper" aria-labelledby="hitl-title" hidden>
+      <div class="heading">
+        <p class="flag">系统创新 05 · 运行时安全护栏（HITL Harness）</p>
+        <h2 id="hitl-title">敢让 Agent 改真实数据，因为每道刹车都锁死了。</h2>
+      </div>
+      <div class="hitl-layout">
+        <div class="guard-grid">
+          <div class="guard-card">
+            <span class="pill wine">执行流挂起</span>
+            <strong>看到确认卡时，数据纹丝未动</strong>
+            <p>工具在 <code>await approve()</code> 处暂停协程，先推改前改后对比给界面，绝不先斩后奏。</p>
+          </div>
+          <div class="guard-card">
+            <span class="pill wine">乐观锁防覆盖</span>
+            <strong>等待期间别处改过，旧单作废</strong>
+            <p>审批票据绑定数据版本号（revision），确认落盘前在 SQLite 事务内二次核对。</p>
+          </div>
+          <div class="guard-card">
+            <span class="pill sage">幂等防手抖</span>
+            <strong>网络慢连点两次，绝不重复扣款</strong>
+            <p>请求带 SHA-256 摘要，同一票据与决定的重复提交直接回读原结果。</p>
+          </div>
+          <div class="guard-card">
+            <span class="pill sage">断点续传</span>
+            <strong>刷新页面不丢审批卡</strong>
+            <p>SSE 事件带递增序号存入 256 条环形缓冲，断连重连凭 <code>Last-Event-ID</code> 自动补发。</p>
+          </div>
+        </div>
+
+        <div class="hitl-lab" aria-labelledby="hitl-lab-title">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+            <h3 id="hitl-lab-title">现场试踩刹车 · 三态审批模拟</h3>
+            <span class="pill wine">实时交互</span>
+          </div>
+          <p style="font-size:14px; color:var(--muted);">模拟记一笔「奶茶 ¥18」：当前审批单基于数据快照 <b>版本 v12</b> 生成。</p>
+          <div class="hitl-diff">
+            <div><small>当前余额（v12）</small><strong>¥350</strong></div>
+            <span aria-hidden="true" style="color:var(--wine); font-weight:700;">→</span>
+            <div><small>拟写入后</small><strong style="color:var(--wine);">¥332</strong></div>
+          </div>
+          <div class="hitl-buttons">
+            <button type="button" class="button sage small" data-ticket="confirm">确认写入</button>
+            <button type="button" class="button small" data-ticket="cancel">取消操作</button>
+            <button type="button" class="button primary small" data-ticket="stale">模拟别处刚改过数据再确认</button>
+            <button type="button" class="button small" data-ticket="reset">重置</button>
+          </div>
+          <output class="hitl-status" id="ticket-output" aria-live="polite">等待本人审批 · 协程已挂起 · 账本仍为 ¥350</output>
+          <div class="source-line" style="padding-top:2px;">
+            <a class="source-link" href="https://docs.langchain.com/oss/python/langgraph/interrupts" target="_blank" rel="noopener">LangGraph 中断对照 ↗</a>
+            <a class="source-link" href="study.html#approval">查看协程挂起与乐观锁源码 ↗</a>
+          </div>
+        </div>
+      </div>
+      <aside class="speaker" hidden>这是整个 Harness 最硬核的安全设计，可以直接请评委点右边的按钮：点「取消」，草案直接丢弃；点「模拟别处刚改过数据再确认」，系统发现版本从 12 变 13，立刻拦截旧确认单，防止把新数据覆盖掉；只有版本一致且本人确认，才真正在 SQLite 事务内落盘并签发执行凭据。而且刷新页面靠 SSE 断点续传，审批卡不会丢。</aside>
+    </section>
+
+    <!-- 09 · 确定性底座（四项算法浓缩为一页） -->
+    <section id="grounding" class="slide paper" aria-labelledby="ground-title" hidden>
+      <div class="heading">
+        <p class="flag">确定性业务底座 · 把“算账与核验”从大模型手里接过来</p>
+        <h2 id="ground-title">模型只做理解与取舍，硬数字和硬规则全交给代码。</h2>
+        <p class="subhead">为什么敢放心用？因为怕出错、怕幻觉的四类核心动作，全部下沉成了可复算的确定性工具（点标签按需展开细节）。</p>
+      </div>
+
+      <div class="tab-row" role="tablist" aria-label="选择确定性工具模块">
+        <button type="button" role="tab" data-ground="notice" aria-selected="true">1. 通知原文核验与倒推</button>
+        <button type="button" role="tab" data-ground="energy" aria-selected="false">2. 重叠精力预算排程</button>
+        <button type="button" role="tab" data-ground="whatif" aria-selected="false">3. What-if 负载推演</button>
+        <button type="button" role="tab" data-ground="data" aria-selected="false">4. 教务对账与溯源填表</button>
+      </div>
+
+      <!-- Panel 1: Notice -->
+      <div class="ground-body" data-ground-panel="notice">
+        <div class="card-panel">
+          <span class="pill wine">防编造截止日期</span>
+          <blockquote class="quote">须经学院盖章，<b>2026 年 12 月 23 日 16:00 截止</b>。</blockquote>
+          <div class="date-line">
+            <div><small>建议盖章（联动倒推）</small><strong id="prep-date">12 月 21 日</strong></div>
+            <span id="lead-gap">提前 2 天</span>
+            <div><small>正式截止（锁定原文）</small><strong style="color:var(--ink);">12 月 23 日</strong></div>
+          </div>
+          <label class="slider-label">
+            <span>拖动测试：建议提前 <output id="lead-days">2</output> 天</span>
+            <input id="lead-input" type="range" min="1" max="7" value="2">
+          </label>
+        </div>
+        <div class="card-panel">
+          <h3>模型提线索，代码验原文、算日期、绑依赖</h3>
+          <p>程序用解析器强校验截止引文是否真的出自原通知且时刻一致；随后由 Python 做日期减法，并让「提交任务」绑定「盖章任务」的前置 ID。</p>
+          <pre class="code-block"><code data-python>if quote not in source or explicit_times(quote) != {intel.deadline}:
+    raise RequestError(422, "unverified_deadline", "截止时刻核验失败")
+deadline = intel.deadline - timedelta(days=s.suggested_lead_days)</code></pre>
+          <a class="source-link" href="study.html#appendix-algorithms">备讲算法详情与源码 ↗</a>
+        </div>
+      </div>
+
+      <!-- Panel 2: Energy -->
+      <div class="ground-body" data-ground-panel="energy" hidden>
+        <div class="card-panel">
+          <span class="pill wine">重叠时段取最高烧脑权重，只计一次</span>
+          <div class="time-legend"><span>0 分</span><span>30 分</span><span>60 分</span><span>90 分</span></div>
+          <div class="intervals">
+            <span class="interval high">高负荷课 60 分 · ×3</span>
+            <span class="interval medium">中负荷课 60 分 · ×2</span>
+          </div>
+          <div class="merged-bar">
+            <span>0–30 分：×3 = 90</span>
+            <span>30–60 重叠取高：×3 = 90</span>
+            <span class="mid">60–90 分：×2 = 60</span>
+          </div>
+          <label class="slider-label">
+            <span>已耗 240 精力点 · 每日预算 <output id="daily-budget">300</output> 精力点</span>
+            <input id="energy-input" type="range" min="210" max="480" step="15" value="300">
+          </label>
+        </div>
+        <div class="card-panel">
+          <h3>空出 60 分钟，为什么高负荷任务最多只排 <span id="minutes" style="color:var(--wine);">20</span> 分钟？</h3>
+          <p id="schedule-explanation">剩余 60 精力点 ÷ 高负荷权重 3 = 20 分钟；即便还有 60 分钟空档，也不会把当天精力拉爆。</p>
+          <p>完整排程同步校验前置依赖、截止日期、课后 30 分钟恢复缓冲与单段 60 分钟上限，排序扫描 O(n log n) 秒级出解。</p>
+          <a class="source-link" href="study.html#appendix-algorithms">打开精力手算实验室 ↗</a>
+        </div>
+      </div>
+
+      <!-- Panel 3: What-if -->
+      <div class="ground-body" data-ground-panel="whatif" hidden>
+        <div class="card-panel">
+          <div class="tab-row" aria-label="切换推演假设">
+            <button type="button" data-plan="0" aria-pressed="false">原安排</button>
+            <button type="button" data-plan="1" aria-pressed="true">假设：加一门高负荷课（+5h/周）</button>
+          </div>
+          <div class="kpi-pair">
+            <div class="kpi-tile">
+              <small>每周自习余量</small>
+              <strong id="study-hours">80.5 <small style="font-size:15px;">小时</small></strong>
+            </div>
+            <div class="kpi-tile alert" id="highload-tile">
+              <small>超预算高负荷天数</small>
+              <strong id="highload-days">4 <small style="font-size:15px;">天</small></strong>
+            </div>
+          </div>
+          <p id="scenario-text">看似只少了 5 小时自习，实际上把 4 个工作日直接推过精力警戒线——原课表全程不被改动。</p>
+        </div>
+        <div class="card-panel">
+          <h3>先算硬指标，再让强模型解释取舍</h3>
+          <p>基于同一周课表快照与预算，由 Python 精确计算基线与假设情景的差值并公开全部计算假设；同样输入重算永远得到同样数字。</p>
+          <pre class="code-block"><code data-python>baseline = metrics()
+for add in request.additions:
+    for i, share in enumerate(_spread(total_min, 5)):
+        minutes[i] += share; energy[i] += share * WEIGHT[add.cognitive_load]
+scenario = metrics()</code></pre>
+          <a class="source-link" href="study.html#appendix-algorithms">查看推演完整假设 ↗</a>
+        </div>
+      </div>
+
+      <!-- Panel 4: Data Sync & Forms -->
+      <div class="ground-body" data-ground-panel="data" hidden>
+        <div class="card-panel">
+          <span class="pill sage">教务调课不重不漏</span>
+          <h3>稳定 UUIDv5 集合对账</h3>
+          <p>按「学校 + 学期 + 课程 + 日期与节次」生成确定性 ID：重复导入自动去重；调课自动标出新增、变更与移除，涉及删除必须先审批；手工日程完全隔离。</p>
+          <pre class="code-block"><code data-python>added, removed = blocks.keys() - old.keys(), old.keys() - blocks.keys()
+changed = {k for k in blocks.keys() &amp; old.keys() if proposed[k] != old[k]}</code></pre>
+        </div>
+        <div class="card-panel">
+          <span class="pill wine">自动填表绝不瞎编</span>
+          <h3>字段溯源 + 本机合规检查</h3>
+          <p>模型只提出「模板槽位 ↔ 资产 ID ↔ 字段名」映射，实际值全部由代码从已入库证明直接读取；缺件标红、PDF 页数与隐私泄露由本地规则拦截，确认后才打 ZIP。</p>
+          <pre class="code-block"><code data-python>if m.slot not in template.slots or not asset or m.field not in asset["fields"]:
+    continue
+value = asset["fields"][m.field]  # 只取真实入库值</code></pre>
+        </div>
+      </div>
+
+      <aside class="speaker" hidden>这页故意把四项具体算法收拢在一页：向评委传达一个架构原则——大模型只负责理解和建议，凡是怕幻觉的日期、精力账、课表差异、填表字段，全部卸载给确定性工具。平时 20 秒带过四个标题；如果评委对某一项感兴趣，当场切开对应标签，滑块和 0→4 天的高负荷对比都在手边。</aside>
+    </section>
+
+    <!-- 10 · 本机闭环与终态验证（收尾） -->
+    <section id="closing" class="slide paper" aria-labelledby="closing-title" hidden>
+      <div class="heading">
+        <p class="flag">系统闭环与终态验证</p>
+        <h2 id="closing-title">不只看 AI 说得像不像人，验证每一步真办妥。</h2>
+      </div>
+
+      <div class="proof-grid">
+        <article class="proof-card">
+          <span class="pill sage">本机优先闭环</span>
+          <h3>Tauri 桌面宿主 + 本地 SQLite</h3>
+          <p>启动自动拉起本机 Python Sidecar，关窗回收进程；教务登录走本人浏览器，API Key 仅驻内存，课表与材料全留本机。</p>
+        </article>
+        <article class="proof-card">
+          <span class="pill wine">审批边界验证</span>
+          <h3>确认前后双向核对</h3>
+          <p>浏览器 E2E 测试在审批前检查库中无新增待办，取消后仍无变化，确认后再验证两条任务的依赖关系与导出 ZIP。</p>
+        </article>
+        <article class="proof-card">
+          <span class="pill sage">轨迹分阶段排错</span>
+          <h3>失败能定位到具体一环</h3>
+          <p>借鉴 Harness-Bench 与 AgentRx 思路，按 SSE 事件流与真实数据库终态分阶段检查路由、审批、写入与凭据。</p>
+        </article>
+      </div>
+
+      <div class="metrics-bar">
+        <div class="metric-item"><strong>60</strong><small>项后端自动回归</small></div>
+        <div class="metric-item"><strong>15</strong><small>项真浏览器 E2E 回归</small></div>
+        <div class="metric-item"><strong>36</strong><small>项分层工具能力（16+2 直调 / 18 按需）</small></div>
+        <div class="meta-links">
+          <a class="source-link" href="study.html">打开讲者自学讲义 ↗</a>
+          <a class="source-link" href="../UniLife-OS%20答辩手册.md">答辩手册与测试依据 ↗</a>
+        </div>
+      </div>
+
+      <div class="closing-banner">
+        <strong>让 AI 真正动手，但每一步都看得见、拦得住、查得到。</strong>
+        <span>UniLife OS · 感谢各位评委老师，欢迎提问</span>
+      </div>
+
+      <aside class="speaker" hidden>收尾把故事闭环：「今天展示的不只是一个会聊天的校园助手，而是一套完整的本机 Agent Harness——用混合编排控制边界，用渐进披露与上下文工程控成本、保事实，用乐观锁审批守安全，用确定性工具消幻觉。60 项后端与 15 项浏览器测试都在隔离库下跑通。感谢评委老师，欢迎提问！」</aside>
+    </section>
+  </main>
+
+  <footer class="controls">
+    <div class="page-state">
+      <span id="page-count" role="status">01 / 10</span>
+      <span class="progress-tray" aria-hidden="true"><i id="progress"></i></span>
+    </div>
+    <div class="nav-buttons">
+      <button id="notes-button" type="button" title="开关讲者提示（N）">讲者提示</button>
+      <button id="prev" type="button" title="上一页（←）">← 上页</button>
+      <button id="next" type="button" title="下一页（→）">下页 →</button>
+    </div>
+  </footer>
+
+  <dialog id="notes-dialog" aria-labelledby="notes-title">
+    <h2 id="notes-title">讲者提示</h2>
+    <p id="notes-text"></p>
+    <form method="dialog"><button class="button primary small" type="submit">关闭（N / Esc）</button></form>
+  </dialog>
+  <noscript>请在浏览器中开启 JavaScript，以正常使用翻页与交互演示。</noscript>
+</body>
+</html>

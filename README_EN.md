@@ -20,7 +20,7 @@
 <p align="center"><img src="docs/assets/demo.gif" width="960" alt="Confirm a weekly training preference in chat and see Wednesday evening reserved in the calendar"></p>
 </details>
 
-<sub>Full video music: “Carefree” by Kevin MacLeod (edited excerpt with fades and added sound effects). <a href="https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1400037">Track</a> · <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a></sub>
+<sub>The full demo pairs an original electronic score, “Tideglass”, with typing, click and confirmation sounds.</sub>
 
 ## One notice, three workflows
 

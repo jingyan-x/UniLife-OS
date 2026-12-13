@@ -1,0 +1,121 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1700" height="780" viewBox="0 0 1700 780" role="img" aria-labelledby="title description">
+  <title id="title">UniLife OS · Agent Harness 总框架图</title>
+  <desc id="description">React 工作台通过 REST 提交请求与审批决定，通过 SSE 接收进度、审批卡与执行凭据。FastAPI 与 UniLife Harness 管理任务单、预算上限与断点续传。上下文工程将静动分离视图、带凭据的历史和已确认记忆提供给编排核心，编排核心协同快强双模型，调用渐进式披露的校园工具。只读与试算直接返回，关键写入暂停等待本人在工作台审批且通过乐观锁版本校验后，才写入本机 SQLite 与本地文件。</desc>
+  <defs>
+    <marker id="flow-arrow" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 Z" fill="#a9c4a3"/>
+    </marker>
+    <marker id="return-arrow" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 Z" fill="#e2c994"/>
+    </marker>
+    <marker id="wine-arrow" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 Z" fill="#de8b7e"/>
+    </marker>
+    <style>
+      text { font-family: 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', sans-serif; fill: #f6f1e7; }
+      .title { font-size: 40px; font-weight: 700; }
+      .node-title { font-size: 27px; font-weight: 700; }
+      .node-text { font-size: 19.5px; fill: #dfd5c8; }
+      .small { font-size: 17.5px; fill: #bfb4a7; }
+      .edge-text { font-size: 17.5px; fill: #b7d0b1; font-weight: 600; }
+      .result-text { fill: #e8d2a2; }
+      .wine-text { fill: #eab0a5; }
+      .tag { font-size: 14.5px; font-weight: 700; letter-spacing: 1.2px; fill: #a9c4a3; }
+      .tag-wine { font-size: 14.5px; font-weight: 700; letter-spacing: 1.2px; fill: #de8b7e; }
+      .flow { stroke: #a9c4a3; stroke-width: 2.4; fill: none; marker-end: url(#flow-arrow); }
+      .ret { stroke: #e2c994; stroke-width: 2.4; fill: none; marker-end: url(#return-arrow); }
+      .gate { stroke: #de8b7e; stroke-width: 2.4; fill: none; marker-end: url(#wine-arrow); }
+      .two-way { marker-start: url(#flow-arrow); }
+      .node { fill: #26211e; stroke: #554a43; stroke-width: 1.5; }
+    </style>
+  </defs>
+
+  <rect width="1700" height="780" rx="20" fill="#1b1715"/>
+  <path d="M36 88 H1664" stroke="#473e38"/>
+  <text x="40" y="59" class="title">UniLife OS · Agent = Model + Harness</text>
+  <text x="1660" y="57" text-anchor="end" class="small">Tauri 2 桌面宿主 · 本机启停 Python Sidecar · 数据不离设备</text>
+
+  <!-- Layer 1: UI -->
+  <rect class="node" x="455" y="110" width="790" height="78" rx="14"/>
+  <text x="850" y="143" text-anchor="middle" class="node-title">React 校园工作台</text>
+  <text x="850" y="172" text-anchor="middle" class="node-text">多轮对话 · 丢通知/传文件 · 专项按钮 · 审批卡与本机安全控件</text>
+
+  <!-- Layer 1 <-> 2 arrows (spaced at x=535 and x=1165, 630px clear span) -->
+  <path class="flow" d="M535 188 V238"/>
+  <text x="553" y="219" class="edge-text">REST 请求 / 审批决定</text>
+  <path class="ret" d="M1165 238 V188"/>
+  <text x="1147" y="219" text-anchor="end" class="edge-text result-text">SSE 进度 / 审批卡 / 执行凭据</text>
+
+  <!-- Layer 2: Harness Runtime -->
+  <rect class="node" x="455" y="239" width="790" height="80" rx="14"/>
+  <text x="850" y="272" text-anchor="middle" class="node-title">FastAPI 本机入口 · UniLife Harness 运行时</text>
+  <text x="850" y="301" text-anchor="middle" class="node-text">建任务单（Run）· 幂等防重 · 轮次/超时熔断 · 256 条 SSE 断点续传</text>
+
+  <!-- Layer 2 <-> 3 arrows -->
+  <path class="flow" d="M535 319 V370"/>
+  <text x="553" y="351" class="edge-text">按入口分派执行</text>
+  <path class="ret" d="M1165 370 V319"/>
+  <text x="1147" y="351" text-anchor="end" class="edge-text result-text">事件流与真实执行凭据</text>
+
+  <!-- Middle Left: Context Engineering -->
+  <rect class="node" x="38" y="371" width="366" height="148" rx="14"/>
+  <text x="62" y="401" class="tag">CONTEXT ENGINEERING</text>
+  <text x="62" y="435" class="node-title">上下文工程</text>
+  <text x="62" y="469" class="node-text">静动分离 · 24k 整轮与凭据裁剪</text>
+  <text x="62" y="500" class="node-text">长结果外置落盘 · 同意制记忆</text>
+  <path class="flow" d="M404 445 H455"/>
+
+  <!-- Middle Center: Agent Core -->
+  <rect x="455" y="371" width="790" height="148" rx="14" fill="#233224" stroke="#8fb089" stroke-width="2"/>
+  <text x="480" y="401" class="tag">CORE ORCHESTRATION · 混合编排核心</text>
+  <text x="480" y="438" class="node-title">Pydantic AI 工具循环 + 确定性工作流</text>
+  <text x="480" y="473" class="node-text">对话走多轮自主循环 · 丢资料由快模型分流 · 明确按钮直达代码</text>
+  <text x="480" y="502" class="small">单轮上限：10 次模型请求 / 12 次工具调用 / 90 秒超时</text>
+
+  <!-- Middle Right: Fast/Strong Models -->
+  <path class="flow two-way" d="M1245 445 H1296"/>
+  <rect class="node" x="1296" y="371" width="366" height="148" rx="14"/>
+  <text x="1320" y="401" class="tag">DUAL-TIER MODELS</text>
+  <text x="1320" y="435" class="node-title">快 / 强双模型分工</text>
+  <text x="1320" y="469" class="node-text">快模型 · 路由、提取、记忆提炼</text>
+  <text x="1320" y="500" class="node-text">强模型 · 对话、排程与方案取舍</text>
+
+  <!-- Layer 3 <-> 4 arrows -->
+  <path class="flow" d="M535 519 V570"/>
+  <text x="553" y="551" class="edge-text">参数校验后调工具</text>
+  <path class="ret" d="M1165 570 V519"/>
+  <text x="1147" y="551" text-anchor="end" class="edge-text result-text">工具结果回流 · 决定继续或收尾</text>
+
+  <!-- Bottom Left: Local Storage -->
+  <rect class="node" x="38" y="571" width="366" height="136" rx="14"/>
+  <text x="62" y="611" class="node-title">本机 SQLite + 文件存储</text>
+  <text x="62" y="646" class="node-text">会话、课表、记忆、长产物目录</text>
+  <text x="62" y="676" class="small">事务校验版本，密钥只驻进程内存</text>
+  <path class="flow two-way" d="M404 636 H455"/>
+  <path d="M220 571 V519" stroke="#a9c4a3" stroke-width="2.2" stroke-dasharray="5 5" fill="none" marker-end="url(#flow-arrow)"/>
+  <text x="236" y="551" class="edge-text">读历史与已确认偏好</text>
+
+  <!-- Bottom Center: Tools & Deterministic Base -->
+  <rect class="node" x="455" y="571" width="790" height="136" rx="14"/>
+  <text x="480" y="609" class="node-title">渐进式工具层 + 确定性业务底座</text>
+  <text x="480" y="644" class="node-text">16+2 高频直调 · 18 项低频按需查参 · 敏感输入隔离在本机控件</text>
+  <text x="480" y="676" class="small">查课表与试算直接返回；改日程、记账、导申报包一律先停在右侧审批</text>
+
+  <!-- Bottom Right: HITL Gate -->
+  <path class="gate" d="M1245 616 H1296"/>
+  <path class="gate" d="M1296 664 H1245" stroke-dasharray="5 4"/>
+  <rect x="1296" y="571" width="366" height="136" rx="14" fill="#3a2120" stroke="#de8b7e" stroke-width="2"/>
+  <text x="1320" y="599" class="tag-wine">HITL · 安全刹车点</text>
+  <text x="1320" y="633" class="node-title">本人审批与版本核对</text>
+  <text x="1320" y="665" class="node-text wine-text">看改前改后对比，点确认才落盘</text>
+  <text x="1320" y="692" class="small">数据被别处改过则旧单作废</text>
+
+  <!-- Legend -->
+  <path class="flow" d="M42 742 H92"/>
+  <text x="108" y="749" class="small">请求与上下文</text>
+  <path class="ret" d="M272 742 H322"/>
+  <text x="338" y="749" class="small result-text">工具反馈与 SSE 事件</text>
+  <path class="gate" d="M562 742 H612"/>
+  <text x="628" y="749" class="small wine-text">人工审批暂停与恢复</text>
+  <text x="1660" y="749" text-anchor="end" class="small">核心原则：模型提方案，Harness 管边界，代码算硬账</text>
+</svg>
