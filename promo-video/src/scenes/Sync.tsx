@@ -9,7 +9,7 @@ export function Sync() {
   const complete = ease(frame, 153, 169)
   const resting = frame >= 173
   return <AbsoluteFill className="paper-stage">
-    <StageHeader chapter="SUAT · 教务同步" />
+    <StageHeader chapter="SUAT 教务同步　 /　 本机 SQLite" />
     <div className="chapter-copy">
       <Popup frame={frame} from={8}>
         <h2>课表更新，<br />日程跟着变。</h2>

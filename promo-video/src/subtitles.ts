@@ -8,6 +8,10 @@ export const subtitles = [
   { zh: '用证明填表，核对后打包。', en: 'Fill the form from saved records, then review and export.',
     next: { at: 142, zh: '交稿前，查页数、身份泄露和缺失文件。', en: 'Catch extra pages, exposed IDs and missing files before submission.' } },
   { zh: '对齐四个人的空档，找出大家都能来的时间。', en: 'Compare four schedules to find a time that works for everyone.',
-    next: { at: 126, zh: '下一堂课来得及吗？看看最晚几点得动身。', en: 'Heading to class? Check the latest time you can leave.' } },
+    next: { at: 99, zh: '下一堂课来得及吗？看看最晚几点得动身。', en: 'Heading to class? Check the latest time you can leave.' } },
+  { zh: '一边记账，一边查还剩多少预算。', en: 'Log a purchase and check your budget in one message.',
+    next: { at: 143, zh: '确认后重新查账，剩余预算从 350 元变成 332 元。', en: 'Once approved, the updated ledger shows ¥332 left.' } },
+  { zh: '记下今天的运动，勾掉完成的待办。', en: 'Log a run and check off a task.',
+    next: { at: 113, zh: '周末出门前，再看一眼行李清单。', en: 'Before a weekend trip, check what’s left to pack.' } },
   { zh: 'UniLife-OS 开源免费，桌面版已在 GitHub 发布。', en: 'Free and open source. Get the desktop app on GitHub.' },
 ]

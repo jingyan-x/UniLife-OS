@@ -11,11 +11,12 @@ import { Memory } from './scenes/Memory'
 import { Notice } from './scenes/Notice'
 import { Release } from './scenes/Release'
 import { WhatIf, Forms, Campus } from './scenes/Features'
+import { Finance, Daily } from './scenes/Life'
 import timeline from './timeline.json'
 
 const scenes: Record<string, ComponentType> = {
   chaos: Chaos, reveal: Reveal, sync: Sync, memory: Memory, notice: Notice,
-  whatif: WhatIf, forms: Forms, campus: Campus, release: Release,
+  whatif: WhatIf, forms: Forms, campus: Campus, finance: Finance, daily: Daily, release: Release,
 }
 const duration = timeline.shots.reduce((total, scene) => total + scene.seconds * FPS, 0)
 
@@ -25,7 +26,7 @@ function Shot({ Scene, index, frames }: { Scene: ComponentType; index: number; f
   const outVeil = index === timeline.shots.length - 1 ? 0 : ease(frame, frames - 8, frames - 1)
   return <AbsoluteFill className="stage">
     <Scene />
-    <AbsoluteFill style={{ background: [0,4,7].includes(outVeil > 0 ? index : index - 1) ? '#112523' : '#f8f5ec', opacity: inVeil + outVeil, pointerEvents: 'none' }} />
+    <AbsoluteFill style={{ background: [0,4,5,7,8,9].includes(outVeil > 0 ? index : index - 1) ? '#112523' : '#f8f5ec', opacity: inVeil + outVeil, pointerEvents: 'none' }} />
     <div style={{position:"absolute", bottom:0, left:0, height:6, background:"linear-gradient(90deg,#a56a5d,#d6b589,#86ad95)", width:100*(frame+timeline.shots.slice(0,index).reduce((n,s)=>n+s.seconds*FPS,0))/duration+"%"}} />
     <SubtitleBar {...subtitles[index]} frames={frames} />
   </AbsoluteFill>

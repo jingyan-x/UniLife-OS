@@ -8,7 +8,7 @@ export function WhatIf() {
   const days = Math.round(p * 4)
   const hours = Math.round(50*p)/10
   return <AbsoluteFill className="dark-stage capacity" data-shot="whatif">
-    <StageHeader chapter="WHAT IF   /   负载推演" dark />
+    <StageHeader chapter="What-if 推演　 /　 Python 按精力预算计算" dark />
     <div className="feature-heading"><Popup frame={f}><h2>再选一门课，还能自习多久？</h2></Popup></div>
     <div className="scenario">
       <Popup frame={f} from={7} className="slider-panel">
@@ -34,7 +34,7 @@ export function WhatIf() {
         <p>休息余量保持在 56 小时</p>
       </Popup>
     </div>
-    <p className="scenario-result" style={{opacity:ease(f,119,145)}}>每周少了 <b>5 小时</b> 自习时间　·　模拟结果，原日程不变</p>
+    <p className="scenario-result" style={{opacity:ease(f,119,145)}}>每周少了 <b>5 小时</b> 自习时间　·　原课表保持不变</p>
     {f<130 && <Cursor dark frame={f} points={[[25,460,737],[50,130,596],[54,130,596],[122,438,596]]} click={54} />}
   </AbsoluteFill>
 }
@@ -97,7 +97,7 @@ export function Campus() {
   const f = useShotFrame('campus')
   const p = ease(f,107,190)
   return <AbsoluteFill className="paper-stage" data-shot="campus">
-    <StageHeader chapter="CAMPUS   /   组会与赶课" />
+    <StageHeader chapter="组会与赶课　 /　 空闲时段求交集" />
     <div className="feature-heading"><Popup frame={f}><h2>四个人，哪一刻都有空？</h2></Popup></div>
     <div className="pair campus-pair">
       <Popup frame={f} from={6} className="availability soft-window">

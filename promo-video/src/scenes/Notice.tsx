@@ -8,7 +8,7 @@ export function Notice() {
   const screened = ease(frame, 93, 130)
   const approved = ease(frame, 245, 255)
   return <AbsoluteFill className="paper-stage notice-stage">
-    <StageHeader chapter="NOTICE · 审批门控" />
+    <StageHeader chapter="通知解析　 /　 前置任务倒推" />
     <div className="feature-heading">
       <Popup frame={frame} from={0}><h2>先盖章，再提交。</h2></Popup>
     </div>
@@ -36,7 +36,7 @@ export function Notice() {
         <p style={{opacity:ease(frame,78,107)}}>往前留出两天　→　12.21 去盖章</p>
       </div>}
       <Popup frame={frame} from={147} className="notice-review-body soft-window">
-        <div className="window-cap">HITL · 人工确认</div>
+        <div className="window-cap">HITL · 写入前由你确认</div>
         {approved < .58 ? <div className="notice-real">
           <Screenshot file="notice-hitl.png" alt="确认写入盖章待办和正式截止" width={2220} top={-8} left={-1496}
             fallback={<div className="reference-fallback"><strong>确认写入通知和前置待办</strong><p>12.21 · 学院盖章</p><p>12.23 · 提交报名表</p><b className="notice-submit">确认执行</b></div>} />

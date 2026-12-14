@@ -1,14 +1,16 @@
 {
   "fps": 30,
   "shots": [
-    {"id":"chaos", "name":"开场", "seconds":5, "motionSeconds":6},
-    {"id":"reveal", "name":"亮相", "seconds":7, "motionSeconds":7},
-    {"id":"sync", "name":"教务同步", "seconds":8, "motionSeconds":9},
-    {"id":"memory", "name":"聊天与记忆", "seconds":12, "motionSeconds":12},
-    {"id":"notice", "name":"通知与审批", "seconds":10, "motionSeconds":12},
-    {"id":"whatif", "name":"负载推演", "seconds":8, "motionSeconds":8},
-    {"id":"forms", "name":"填表和提交检查", "seconds":10, "motionSeconds":10},
-    {"id":"campus", "name":"组会与赶路", "seconds":9, "motionSeconds":9},
-    {"id":"release", "name":"发布", "seconds":7, "motionSeconds":9}
+    {"id": "chaos", "name": "开场", "seconds": 4, "motionSeconds": 6},
+    {"id": "reveal", "name": "亮相", "seconds": 5, "motionSeconds": 7},
+    {"id": "sync", "name": "教务同步", "seconds": 6, "motionSeconds": 9},
+    {"id": "memory", "name": "聊天与记忆", "seconds": 10, "motionSeconds": 12},
+    {"id": "notice", "name": "通知与审批", "seconds": 9, "motionSeconds": 12},
+    {"id": "whatif", "name": "负载推演", "seconds": 6, "motionSeconds": 8},
+    {"id": "forms", "name": "填表和提交检查", "seconds": 10, "motionSeconds": 10},
+    {"id": "campus", "name": "组会与赶路", "seconds": 7, "motionSeconds": 9},
+    {"id": "finance", "name": "记账与查询", "motionSeconds": 8, "seconds": 8},
+    {"id": "daily", "name": "生活记录", "motionSeconds": 7, "seconds": 7},
+    {"id": "release", "name": "下载", "motionSeconds": 4, "seconds": 4}
   ]
 }

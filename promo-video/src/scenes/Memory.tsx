@@ -14,7 +14,7 @@ export function Memory() {
   const push = ease(frame, 206, 328)
   const draft = frame < 93
   return <AbsoluteFill className="paper-stage">
-    <StageHeader chapter="CHAT · 记忆联动" />
+    <StageHeader chapter="结构化记忆　 /　 每周固定时段" />
     <div className="feature-heading">
       <Popup frame={frame} from={5}><h2>周三晚，留给训练。</h2></Popup>
     </div>
@@ -32,7 +32,7 @@ export function Memory() {
             </div>} />
           <div className="calendar-mask" style={{ opacity: 1 - ease(frame, 226, 242) }} />
           <div className="calendar-highlight" style={{ opacity: pulse }} />
-          <div className="calendar-lock" style={{ opacity: ease(frame, 231, 250) }}>✓ 已预留 · 周三 18:00–21:00</div>
+          <div className="calendar-lock" style={{ opacity: ease(frame, 231, 250) }}>✓ 排程自动避开　周三 18:00–21:00</div>
         </div>
       </div>
       <div className="chat-window soft-window">
