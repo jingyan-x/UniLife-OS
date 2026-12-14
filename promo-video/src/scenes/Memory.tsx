@@ -2,11 +2,11 @@ import { AbsoluteFill } from 'remotion'
 import { Cursor, Popup, Ring, Screenshot, StageHeader } from '../components/Visuals'
 import { ease, mix, useShotFrame } from '../motion'
 
-const message = '我周三晚上要训练'
+const message = '我周三晚六点到九点训练'
 
 export function Memory() {
   const frame = useShotFrame('memory')
-  const typed = message.slice(0, Math.min(message.length, Math.floor(Math.max(0, frame - 32) / 6)))
+  const typed = message.slice(0, Math.min(message.length, Math.floor(Math.max(0, frame - 18) / 5)))
   const sent = ease(frame, 87, 101)
   const memorized = ease(frame, 200, 215)
   const beam = ease(frame, 200, 231)
@@ -50,7 +50,7 @@ export function Memory() {
           </Popup>
         </div>
         <div className="chat-compose">
-          <span>{draft ? typed : '接着聊，或问问这周的安排…'}</span>
+          <span>{draft ? typed : '接着聊…'}</span>
           {frame > 24 && draft && <i style={{ opacity: frame % 24 < 14 ? 1 : 0 }} />}
           <b>↑</b>
         </div>

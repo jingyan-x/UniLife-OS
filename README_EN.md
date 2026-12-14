@@ -20,7 +20,7 @@
 <p align="center"><img src="docs/assets/demo.gif" width="960" alt="Confirm a weekly training preference in chat and see Wednesday evening reserved in the calendar"></p>
 </details>
 
-<sub>The full demo pairs an original electronic score, “Tideglass”, with typing, click and confirmation sounds.</sub>
+<sub>The full demo pairs an original electronic score, “Between Classes”, with typing, click and confirmation sounds.</sub>
 
 ## One notice, three workflows
 

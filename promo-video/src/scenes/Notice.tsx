@@ -6,14 +6,14 @@ export function Notice() {
   const frame = useShotFrame('notice')
   const dropped = ease(frame, 21, 83)
   const screened = ease(frame, 93, 130)
-  const approved = ease(frame, 266, 284)
+  const approved = ease(frame, 245, 255)
   return <AbsoluteFill className="paper-stage notice-stage">
     <StageHeader chapter="NOTICE · 审批门控" />
     <div className="feature-heading">
       <Popup frame={frame} from={0}><h2>先盖章，再提交。</h2></Popup>
     </div>
     <div className="notice-inbox">
-      <small>统一投喂栏</small>
+      <small>群聊通知</small>
       <div className="drop-slot" style={{ borderColor: dropped > .9 ? '#628469' : undefined }}>
         <span style={{ opacity: 1 - ease(frame, 25, 61) }}>把群通知拖到这里</span>
       </div>
@@ -30,7 +30,12 @@ export function Notice() {
       <div><b>12.23</b><span>提交报名表 · 16:00</span><small>原文截止</small></div>
     </Popup>
     <div className="notice-review">
-      <Popup frame={frame} from={166} className="notice-review-body soft-window">
+      {frame < 148 && <div className="deadline-preview" style={{opacity:ease(frame,8,32)*(1-ease(frame,134,147))}}>
+        <span>原文截止日期</span>
+        <strong>12.23</strong>
+        <p style={{opacity:ease(frame,78,107)}}>往前留出两天　→　12.21 去盖章</p>
+      </div>}
+      <Popup frame={frame} from={147} className="notice-review-body soft-window">
         <div className="window-cap">HITL · 人工确认</div>
         {approved < .58 ? <div className="notice-real">
           <Screenshot file="notice-hitl.png" alt="确认写入盖章待办和正式截止" width={2220} top={-8} left={-1496}
@@ -44,6 +49,6 @@ export function Notice() {
     </div>
     {frame < 104
       ? <Cursor frame={frame} points={[[13, 340, 604], [25, 340, 604], [83, 463, 427], [103, 510, 439]]} click={28} />
-      : frame < 285 && <Cursor frame={frame} points={[[207, 1650, 757], [263, 1216, 708], [276, 1216, 708], [285, 1465, 750]]} click={265} />}
+      : frame < 255 && <Cursor frame={frame} points={[[183, 1650, 757], [238, 1216, 708], [250, 1216, 708], [255, 1465, 750]]} click={245} />}
   </AbsoluteFill>
 }

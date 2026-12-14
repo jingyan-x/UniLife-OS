@@ -1,3 +1,4 @@
+import { ReleaseCode } from '../components/ReleaseCode'
 import { AbsoluteFill } from 'remotion'
 import { Popup, Ring, StageHeader } from '../components/Visuals'
 import { ease, mix, useShotFrame } from '../motion'
@@ -15,8 +16,9 @@ const installers = [
 
 export function Release() {
   const frame = useShotFrame('release')
-  const fade = ease(frame, 106, 137)
-  const closing = ease(frame, 139, 166)
+  const fade = ease(frame, 99, 119)
+  const closing = ease(frame, 116, 142)
+  const bridge = ease(frame, 98, 111) * (1 - ease(frame, 117, 132))
   return <AbsoluteFill className="dark-stage release-stage">
     <StageHeader chapter="DESKTOP · v0.1.0" dark />
     <div className="closing-orbits" style={{ transform: `translate(-50%, -50%) scale(${mix(.89, 1.08, ease(frame, 0, 240))})` }} />
@@ -27,18 +29,23 @@ export function Release() {
         </Popup>)}
       </div>
       <div className="grid grid-cols-3 gap-5">
-        {installers.map(([name, detail], i) => <Popup key={name} frame={frame} from={i * 8 + 53} className="spec-tile">
+        {installers.map(([name, detail], i) => <Popup key={name} frame={frame} from={i * 6 + 32} className="spec-tile">
           <strong>{name}</strong><span>{detail}</span>
         </Popup>)}
       </div>
     </div>}
+    {bridge > 0 && <div style={{
+      position: 'absolute', left: 960, top: 480, opacity: bridge,
+      transform: `translate(-50%,-50%) rotate(${frame*2}deg) scale(${.55+bridge*.45})`,
+    }}><Ring size={150} /></div>}
     {closing > 0 && <div className="closing-card" style={{ opacity: closing }}>
-      <Popup frame={frame} from={139}>
+      <Popup frame={frame} from={116}>
         <Ring size={100} />
         <h2>UniLife-OS</h2>
         <p>github.com/jingyan-x/UniLife-OS</p>
         <span>下载桌面版 <i /> GitHub Releases · v0.1.0</span>
       </Popup>
+      <div className="scan"><ReleaseCode /><strong>扫码下载桌面版</strong></div>
     </div>}
   </AbsoluteFill>
 }

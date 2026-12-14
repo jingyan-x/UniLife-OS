@@ -20,7 +20,7 @@
 <p align="center"><img src="docs/assets/demo.gif" width="960" alt="在聊天中确认每周训练偏好，周三晚的日程随即预留时间"></p>
 </details>
 
-<sub>完整版采用原创电子配乐《Tideglass》，保留打字、点击和确认音效。</sub>
+<sub>完整版采用原创电子配乐《Between Classes》，保留打字、点击和确认音效。</sub>
 
 ## 一条通知，三种做法
 

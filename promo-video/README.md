@@ -18,12 +18,12 @@ npm run gif
 
 - MP4 在 `out/unilife-os-promo.mp4`，渲染文件与预览均由本目录的 `.gitignore` 忽略。
 - GIF 在 `../docs/assets/demo.gif`，是第 20–32 秒的 Chat 联动选段，宽 960 像素，限制 5 MB。
-- [时间线](src/timeline.json) 同时供分镜、音效与 GIF 导出读取。新增实拍来自独立工作台的测试样本，包括提交检查、组会回填和赶路估算。
+- [时间线](src/timeline.json) 同时供分镜、音效与 GIF 导出读取。前半段结合工作台截图演示操作，后半段用动画展示负载推演、填表、提交检查、组会回填和赶路估算。片尾二维码指向本仓库的最新 Release。
 - 片中的教务记录和通知均为演示样本。教务登录由本人在系统浏览器完成，导入记录本机保存。使用外部模型时，所选模型服务仍会收到完成对话所需的上下文。
 
 ## 音乐与音效
 
-《Tideglass》是为这段演示编写的电子纯音乐。旋律、和弦和鼓点在 `scripts/score.mjs` 中合成，点击、打字和确认音由 `scripts/mix-audio.mjs` 按分镜定位。Studio 和渲染共用 `assets/promo-soundtrack.m4a`。
+《Between Classes》是为这段演示编写的纯音乐，采用切分电钢琴、拨弦和轻鼓点。旋律、和弦和鼓点在 `scripts/score.mjs` 中合成，点击、打字和确认音由 `scripts/mix-audio.mjs` 按分镜定位。Studio 和渲染共用 `assets/promo-soundtrack.m4a`。
 
 ```sh
 npm run mix-audio

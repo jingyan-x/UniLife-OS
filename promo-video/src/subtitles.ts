@@ -1,11 +1,13 @@
 export const subtitles = [
-  { zh: '信息过载，不该靠手动复制粘贴硬扛。', en: 'Stop fighting campus chaos with endless copy-pasting.' },
-  { zh: 'UniLife-OS：不止于聊天框，而是替你干活的本地 Agent 操作系统。', en: 'UniLife-OS: Beyond a chatbot — a local-first Agent OS that acts for you.' },
-  { zh: '一键同步深理工教务，课表与成绩全部留在本地。', en: 'One-click SUAT academic sync — your data stays 100% local.' },
-  { zh: '保留最自然的 Chat 入口：随口聊一句，自动记住偏好并联动日程。', en: 'Natural chat, ambient memory — mention a habit once, and your schedule adapts.' },
-  { zh: '过滤群聊噪音，倒推前置步骤，高风险操作由你一键拍板。', en: 'Filter noise, infer prerequisites, and stay in control with Human-in-the-Loop.' },
-  { zh: '想再选一门课？先看每周自习时间、高负荷天数会变多少。', en: 'Adding another class? See how it changes study time and high-load days.' },
-  { zh: '用已有证明填表打包，提交前再检查页数和姓名、学号。', en: 'Fill forms from saved records. Check page limits and exposed IDs before submitting.' },
-  { zh: '约组会看谁有空，赶下一堂课算几点出发。', en: 'Find a meeting time that works, then see when to leave for your next class.' },
-  { zh: '开源免费，现已发布全平台桌面端 Release。', en: 'Open-source and local-first. Desktop releases available on GitHub.' },
-] as const
+  { zh: '刷了几十条群消息，还是差点错过盖章。', en: 'Dozens of messages, and you almost missed the required stamp.' },
+  { zh: '在 UniLife-OS，聊一句就能开始办事。', en: 'Start with a message. Let UniLife-OS get to work.' },
+  { zh: '登录深理工教务，把课表、考试和成绩同步到本机。', en: 'Sign in to SUAT to sync classes, exams and grades to your device.' },
+  { zh: '你确认过的训练时间，以后排任务时会自动避开。', en: 'Confirm your training hours once. Future plans keep that time free.' },
+  { zh: '从截止日往前推，先留出盖章时间。确认后再写入日程。', en: 'Work back from the deadline. Review both dates before saving.' },
+  { zh: '把课外投入也算进去，看看这门课会占掉多少时间。', en: 'Count the coursework, too. See what a new class costs in study time.' },
+  { zh: '用证明填表，核对后打包。', en: 'Fill the form from saved records, then review and export.',
+    next: { at: 142, zh: '交稿前，查页数、身份泄露和缺失文件。', en: 'Catch extra pages, exposed IDs and missing files before submission.' } },
+  { zh: '对齐四个人的空档，找出大家都能来的时间。', en: 'Compare four schedules to find a time that works for everyone.',
+    next: { at: 126, zh: '下一堂课来得及吗？看看最晚几点得动身。', en: 'Heading to class? Check the latest time you can leave.' } },
+  { zh: 'UniLife-OS 开源免费，桌面版已在 GitHub 发布。', en: 'Free and open source. Get the desktop app on GitHub.' },
+]
